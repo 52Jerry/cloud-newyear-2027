@@ -5,8 +5,42 @@ export default defineNuxtConfig({
 
   ssr: false,
 
+  components: false,
+
+  imports: {
+    autoImport: false
+  },
+
   nitro: {
-    preset: 'static'
+    preset: 'static',
+    prerender: {
+      crawlLinks: false,
+      routes: ['/']
+    },
+    externals: {
+      inline: ['cookie-es']
+    }
+  },
+
+  vite: {
+    plugins: [
+      {
+        name: 'filter-nuxt-components',
+        enforce: 'pre',
+        configResolved(config: any) {
+          config.plugins = config.plugins.filter(
+            (plugin: any) => plugin.name !== 'nuxt:components:imports'
+          )
+        }
+      }
+    ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: undefined
+        }
+      }
+    }
   },
 
   app: {

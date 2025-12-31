@@ -11,7 +11,7 @@
     "deploy": "nuxt build && wrangler pages deploy"
   },
   "dependencies": {
-    "nuxt": "3.14.0",
+    "nuxt": "3.13.2",
     "vue": "^3.5.0",
     "vue-router": "^4.5.0"
   },

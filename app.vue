@@ -41,6 +41,8 @@
 </template>
 
 <script setup lang="ts">
+import { ref, onMounted, onUnmounted } from 'vue'
+
 const days = ref('00')
 const hours = ref('00')
 const minutes = ref('00')
