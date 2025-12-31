@@ -22,15 +22,16 @@ export default defineEventHandler(async (event) => {
 
     // 插入新祝福
     const result = await daojishi_db.prepare(
-      'INSERT INTO blessings (text, color) VALUES (?, ?)'
-    ).bind(body.text.trim(), body.color || '#FF6B6B').run()
+      'INSERT INTO blessings (text, color, nickname) VALUES (?, ?, ?)'
+    ).bind(body.text.trim(), body.color || '#FF6B6B', body.nickname || '匿名').run()
 
     return {
       success: true,
       data: {
         id: result.meta.last_row_id,
         text: body.text.trim(),
-        color: body.color || '#FF6B6B'
+        color: body.color || '#FF6B6B',
+        nickname: body.nickname || '匿名'
       }
     }
   } catch (error) {

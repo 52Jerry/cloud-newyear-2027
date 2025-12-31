@@ -9,10 +9,6 @@ export default defineNuxtConfig({
 
   components: false,
 
-  imports: {
-    autoImport: false
-  },
-
   nitro: {
     preset: 'cloudflare-pages',
     prerender: {

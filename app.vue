@@ -33,8 +33,13 @@
     </div>
 
     <!-- 弹幕祝福按钮 -->
-    <button class="blessing-toggle-btn" @click="toggleBlessingForm">
+    <button v-if="danmuEnabled" class="blessing-toggle-btn" @click="toggleBlessingForm">
       {{ showBlessingForm ? '✕' : '💬 发送祝福' }}
+    </button>
+
+    <!-- 历史祝福按钮 -->
+    <button v-if="danmuEnabled" class="history-toggle-btn" @click="toggleHistoryPanel">
+      {{ showHistoryPanel ? '✕' : '📜 历史祝福' }}
     </button>
 
     <!-- 祝福输入表单 -->
@@ -57,8 +62,35 @@
       <button @click="addBlessing" class="blessing-submit-btn">发送</button>
     </div>
 
+    <!-- 历史祝福面板 -->
+    <div class="history-panel" v-if="showHistoryPanel">
+      <div class="history-header">
+        <h3>历史祝福</h3>
+      </div>
+      <div class="history-content" ref="historyContent" @scroll="handleHistoryScroll">
+        <div v-if="loadingHistory" class="loading-indicator">加载中...</div>
+        <div
+          v-for="item in historyList"
+          :key="item.id"
+          class="history-item"
+        >
+          <div class="history-item-header">
+            <span class="history-nickname" :style="{ color: item.color }">{{ item.nickname }}</span>
+            <span class="history-time">{{ formatTime(item.created_at) }}</span>
+          </div>
+          <div class="history-text">{{ item.text }}</div>
+        </div>
+        <div v-if="!hasMoreHistory && historyList.length > 0" class="no-more-indicator">
+          没有更多了
+        </div>
+        <div v-if="historyList.length === 0 && !loadingHistory" class="empty-indicator">
+          暂无祝福记录
+        </div>
+      </div>
+    </div>
+
     <!-- 弹幕容器 -->
-    <div class="blessings-container">
+    <div v-if="danmuEnabled" class="blessings-container">
       <div
         v-for="blessing in blessings"
         :key="blessing.id"
@@ -91,7 +123,7 @@ const minutes = ref('00')
 const seconds = ref('00')
 const isNewYear = ref(false)
 const isTestMode = ref(false)
-let testInterval: NodeJS.Timeout | null = null
+let testInterval: ReturnType<typeof setTimeout> | null = null
 
 // 弹幕相关状态
 interface Blessing {
@@ -116,10 +148,29 @@ const blessings = ref<Blessing[]>([])
 const blessingInput = ref('')
 const nicknameInput = ref('')
 const showBlessingForm = ref(false)
+const danmuEnabled = ref(true) // 弹幕开关状态
 let autoPlayInterval: ReturnType<typeof setInterval> | null = null
 
 // 本地存储的昵称key
 const NICKNAME_STORAGE_KEY = 'user_nickname'
+
+// 历史祝福相关状态
+interface HistoryItem {
+  id: number
+  text: string
+  color: string
+  nickname: string
+  created_at: string
+}
+
+const showHistoryPanel = ref(false)
+const historyList = ref<HistoryItem[]>([])
+const currentPage = ref(1)
+const hasMoreHistory = ref(true)
+const loadingHistory = ref(false)
+const historyContent = ref<HTMLElement | null>(null)
+const lastUpdateTime = ref<string>('')
+let historyPollingInterval: ReturnType<typeof setInterval> | null = null
 
 const updateCountdown = () => {
   if (isTestMode.value) return
@@ -183,16 +234,14 @@ const blessingColors = [
 
 // 显示弹幕的辅助函数
 const showBlessing = (data: { id: number, text: string, color: string }) => {
-  const isTopHalf = Math.random() > 0.5
-  const top = isTopHalf
-    ? Math.random() * 20 + 5
-    : Math.random() * 20 + 75
+  // 扩大弹幕出现的垂直范围，分布更均匀
+  const top = Math.random() * 80 + 10 // 10%-90% 的位置
 
   const blessing: Blessing = {
     id: data.id,
     text: data.text,
     top: top,
-    duration: Math.random() * 5 + 10,
+    duration: Math.random() * 3 + 8, // 8-11秒，稍微快一点
     color: data.color
   }
 
@@ -228,7 +277,7 @@ const addBlessing = async () => {
   const color = blessingColors[Math.floor(Math.random() * blessingColors.length)]
 
   try {
-    const response = await $fetch('/api/blessings', {
+    const response: any = await $fetch('/api/blessings', {
       method: 'POST',
       body: {
         text: blessingInput.value,
@@ -237,12 +286,25 @@ const addBlessing = async () => {
       }
     })
 
-    if (response.success) {
+    if (response.success && response.data) {
       showBlessing({
         id: response.data.id,
         text: response.data.text,
         color: response.data.color
       })
+
+      // 实时更新历史列表：如果历史面板已打开，将新祝福添加到列表顶部
+      if (showHistoryPanel.value) {
+        const newHistoryItem: HistoryItem = {
+          id: response.data.id,
+          text: response.data.text,
+          color: response.data.color,
+          nickname: response.data.nickname,
+          created_at: new Date().toISOString()
+        }
+        historyList.value.unshift(newHistoryItem)
+      }
+
       blessingInput.value = ''
     }
   } catch (error) {
@@ -255,16 +317,142 @@ const toggleBlessingForm = () => {
   showBlessingForm.value = !showBlessingForm.value
 }
 
+// 切换历史祝福面板
+const toggleHistoryPanel = async () => {
+  showHistoryPanel.value = !showHistoryPanel.value
+  if (showHistoryPanel.value) {
+    if (historyList.value.length === 0) {
+      await loadHistoryList()
+    }
+    // 开启轮询
+    startHistoryPolling()
+  } else {
+    // 关闭轮询
+    stopHistoryPolling()
+  }
+}
+
+// 加载历史祝福列表
+const loadHistoryList = async (page = 1) => {
+  if (loadingHistory.value) return
+
+  loadingHistory.value = true
+  try {
+    const response: any = await $fetch(`/api/blessings/history?page=${page}&limit=20`)
+    if (response.success && response.data) {
+      if (page === 1) {
+        historyList.value = response.data.items
+        // 记录最新的时间戳
+        if (response.data.items.length > 0) {
+          lastUpdateTime.value = response.data.items[0].created_at
+        }
+      } else {
+        historyList.value = [...historyList.value, ...response.data.items]
+      }
+      hasMoreHistory.value = response.data.hasMore
+      currentPage.value = page
+    }
+  } catch (error) {
+    console.error('加载历史祝福失败:', error)
+  } finally {
+    loadingHistory.value = false
+  }
+}
+
+// 处理历史面板滚动事件（向上滚动加载更多）
+const handleHistoryScroll = async (event: Event) => {
+  const target = event.target as HTMLElement
+  // 当滚动到顶部时加载更多
+  if (target.scrollTop === 0 && hasMoreHistory.value && !loadingHistory.value) {
+    const oldScrollHeight = target.scrollHeight
+    await loadHistoryList(currentPage.value + 1)
+    // 保持滚动位置
+    await nextTick()
+    target.scrollTop = target.scrollHeight - oldScrollHeight
+  }
+}
+
+// 格式化时间
+const formatTime = (dateString: string) => {
+  const date = new Date(dateString)
+  const now = new Date()
+  const diff = now.getTime() - date.getTime()
+
+  // 小于1分钟
+  if (diff < 60000) {
+    return '刚刚'
+  }
+  // 小于1小时
+  if (diff < 3600000) {
+    return `${Math.floor(diff / 60000)}分钟前`
+  }
+  // 小于1天
+  if (diff < 86400000) {
+    return `${Math.floor(diff / 3600000)}小时前`
+  }
+  // 小于7天
+  if (diff < 604800000) {
+    return `${Math.floor(diff / 86400000)}天前`
+  }
+  // 超过7天显示具体日期
+  return `${date.getMonth() + 1}-${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+// 轮询获取最新祝福
+const pollLatestBlessings = async () => {
+  try {
+    const url = lastUpdateTime.value
+      ? `/api/blessings/latest?since=${encodeURIComponent(lastUpdateTime.value)}`
+      : '/api/blessings/latest'
+
+    const response: any = await $fetch(url)
+    if (response.success && response.data && response.data.items.length > 0) {
+      // 将新祝福添加到列表顶部
+      const newItems = response.data.items.reverse() // 反转顺序，最新的在最前
+      historyList.value = [...newItems, ...historyList.value]
+
+      // 更新最后更新时间
+      lastUpdateTime.value = response.data.items[0].created_at
+    }
+  } catch (error) {
+    console.error('轮询最新祝福失败:', error)
+  }
+}
+
+// 启动历史祝福轮询
+const startHistoryPolling = () => {
+  if (historyPollingInterval) return
+
+  // 每3秒轮询一次
+  historyPollingInterval = setInterval(() => {
+    pollLatestBlessings()
+  }, 3000)
+}
+
+// 停止历史祝福轮询
+const stopHistoryPolling = () => {
+  if (historyPollingInterval) {
+    clearInterval(historyPollingInterval)
+    historyPollingInterval = null
+  }
+}
+
 // 自动播放随机弹幕
 const autoPlayBlessings = async () => {
   try {
-    const response = await $fetch('/api/blessings/random?limit=1') as BlessingResponse & { data: Array<{ id: number, text: string, color: string }> }
+    // 每次获取2-3条弹幕
+    const limit = Math.floor(Math.random() * 2) + 2 // 2或3条
+    const response = await $fetch(`/api/blessings/random?limit=${limit}`) as BlessingResponse & { data: Array<{ id: number, text: string, color: string }> }
     if (response.success && response.data && response.data.length > 0) {
-      const blessing = response.data[0]
-      showBlessing({
-        id: blessing.id,
-        text: blessing.text,
-        color: blessing.color
+      // 随机延迟显示每条弹幕，避免同时出现
+      response.data.forEach((blessing, index) => {
+        setTimeout(() => {
+          showBlessing({
+            id: blessing.id + Date.now() + index, // 确保ID唯一
+            text: blessing.text,
+            color: blessing.color
+          })
+        }, index * 500) // 每条间隔0.5秒
       })
     }
   } catch (error) {
@@ -276,18 +464,16 @@ const autoPlayBlessings = async () => {
 const startAutoPlay = () => {
   if (autoPlayInterval) return
 
-  // 立即播放一条
+  // 立即播放一批
   autoPlayBlessings()
 
-  // 每5-8秒随机播放一条
+  // 每1秒播放一批弹幕（每批2-3条）
   const playNext = () => {
     autoPlayBlessings()
-    const nextDelay = Math.random() * 3000 + 5000 // 5-8秒
-    autoPlayInterval = setTimeout(playNext, nextDelay)
+    autoPlayInterval = setTimeout(playNext, 1000) // 1秒
   }
 
-  const initialDelay = Math.random() * 3000 + 5000
-  autoPlayInterval = setTimeout(playNext, initialDelay)
+  autoPlayInterval = setTimeout(playNext, 1000)
 }
 
 // 停止自动播放
@@ -298,9 +484,32 @@ const stopAutoPlay = () => {
   }
 }
 
+// 切换弹幕模式
+const toggleDanmuMode = () => {
+  danmuEnabled.value = !danmuEnabled.value
+
+  if (danmuEnabled.value) {
+    // 开启弹幕
+    startAutoPlay()
+  } else {
+    // 关闭弹幕
+    stopAutoPlay()
+    // 停止历史轮询
+    stopHistoryPolling()
+    // 清空当前显示的弹幕
+    blessings.value = []
+    // 关闭表单和历史面板
+    showBlessingForm.value = false
+    showHistoryPanel.value = false
+  }
+}
+
 const handleKeyPress = (event: KeyboardEvent) => {
   if (event.key.toLowerCase() === 't') {
     testEnd()
+  }
+  if (event.key.toLowerCase() === 'm') {
+    toggleDanmuMode()
   }
 }
 
@@ -329,6 +538,8 @@ onUnmounted(() => {
 
   // 停止弹幕自动播放
   stopAutoPlay()
+  // 停止历史祝福轮询
+  stopHistoryPolling()
 })
 </script>
 
@@ -659,6 +870,31 @@ onUnmounted(() => {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
+/* 历史祝福按钮 */
+.history-toggle-btn {
+  position: fixed;
+  bottom: 2rem;
+  left: 2rem;
+  padding: 1rem 2rem;
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(10px);
+  border: 2px solid white;
+  color: white;
+  border-radius: 50px;
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 600;
+  z-index: 1000;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+
+.history-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.5);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+
 /* 祝福输入表单 */
 .blessing-form {
   position: fixed;
@@ -754,6 +990,130 @@ onUnmounted(() => {
   .blessing-input {
     width: 100%;
   }
+
+  .history-toggle-btn {
+    bottom: 1rem;
+    left: 1rem;
+    padding: 0.8rem 1.5rem;
+    font-size: 0.9rem;
+  }
+
+  .history-panel {
+    left: 1rem;
+    right: 1rem;
+    bottom: 5rem;
+    width: auto;
+  }
+}
+
+/* 历史祝福面板 */
+.history-panel {
+  position: fixed;
+  left: 2rem;
+  bottom: 6rem;
+  width: 400px;
+  max-height: 500px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(10px);
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  z-index: 1000;
+  animation: slideInUp 0.3s ease-out;
+  display: flex;
+  flex-direction: column;
+}
+
+.history-header {
+  padding: 1rem 1.5rem;
+  border-bottom: 2px solid rgba(102, 126, 234, 0.2);
+  background: rgba(102, 126, 234, 0.1);
+  border-radius: 16px 16px 0 0;
+}
+
+.history-header h3 {
+  margin: 0;
+  color: #667eea;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.history-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.history-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.history-content::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.05);
+  border-radius: 3px;
+}
+
+.history-content::-webkit-scrollbar-thumb {
+  background: rgba(102, 126, 234, 0.3);
+  border-radius: 3px;
+}
+
+.history-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(102, 126, 234, 0.5);
+}
+
+.history-item {
+  padding: 0.8rem 1rem;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 12px;
+  border-left: 3px solid #667eea;
+  transition: all 0.2s ease;
+}
+
+.history-item:hover {
+  background: rgba(255, 255, 255, 1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  transform: translateX(2px);
+}
+
+.history-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.history-nickname {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.history-time {
+  font-size: 0.75rem;
+  color: #999;
+}
+
+.history-text {
+  color: #333;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  word-wrap: break-word;
+}
+
+.loading-indicator,
+.no-more-indicator,
+.empty-indicator {
+  text-align: center;
+  padding: 1rem;
+  color: #999;
+  font-size: 0.9rem;
+}
+
+.loading-indicator {
+  color: #667eea;
+  font-weight: 600;
 }
 </style>
 

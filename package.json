@@ -3,7 +3,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "concurrently \"npm run dev:build\" \"npm run dev:serve\"",
+    "dev": "nuxt dev",
     "dev:build": "nuxt build --watch",
     "dev:serve": "wrangler pages dev dist --compatibility-date=2024-11-01 --d1=daojishi_db --live-reload --persist",
     "build": "nuxt build",

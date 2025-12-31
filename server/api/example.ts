@@ -9,16 +9,17 @@ export default defineEventHandler(async (event) => {
     // 获取 D1 数据库实例
     const db = useDB(event)
 
-    // 示例查询：获取数据库版本信息
-    const versionStmt = await db.prepare('SELECT sqlite_version() as version')
-    const versionResult = await versionStmt.first()
+    // 示例查询：测试数据库连接
+    const testStmt = await db.prepare('SELECT 1 as test')
+    const testResult = await testStmt.first()
 
     return {
       success: true,
-      message: 'D1 数据库连接成功',
+      message: 'D1 数据库连接成功！',
       data: {
-        sqliteVersion: versionResult?.version,
-        timestamp: new Date().toISOString()
+        connectionTest: testResult?.test === 1 ? '通过' : '失败',
+        timestamp: new Date().toISOString(),
+        binding: 'daojishi_db'
       }
     }
   } catch (error: any) {
