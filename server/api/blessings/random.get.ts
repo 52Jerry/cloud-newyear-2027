@@ -1,13 +1,14 @@
 import { defineEventHandler, getQuery } from 'h3'
+import { useDB } from '~/server/utils/db'
 
 export default defineEventHandler(async (event) => {
   try {
-    const { daojishi_db } = event.context.cloudflare.env
+    const db = useDB(event)
     const query = getQuery(event)
     const limit = Math.min(parseInt(query.limit as string) || 10, 50)
 
     // 获取随机祝福
-    const { results } = await daojishi_db.prepare(
+    const { results } = await db.prepare(
       'SELECT id, text, color FROM blessings ORDER BY RANDOM() LIMIT ?'
     ).bind(limit).all()
 

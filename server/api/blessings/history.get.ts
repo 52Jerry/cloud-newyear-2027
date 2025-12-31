@@ -1,8 +1,9 @@
 import { defineEventHandler, getQuery } from 'h3'
+import { useDB } from '~/server/utils/db'
 
 export default defineEventHandler(async (event) => {
   try {
-    const { daojishi_db } = event.context.cloudflare.env
+    const db = useDB(event)
     const query = getQuery(event)
 
     // 获取分页参数
@@ -11,12 +12,12 @@ export default defineEventHandler(async (event) => {
     const offset = (page - 1) * limit
 
     // 获取总数
-    const countResult = await daojishi_db.prepare(
+    const countResult = await db.prepare(
       'SELECT COUNT(*) as total FROM blessings'
     ).first()
 
     // 获取分页数据
-    const { results } = await daojishi_db.prepare(
+    const { results } = await db.prepare(
       'SELECT id, text, color, nickname, created_at FROM blessings ORDER BY created_at DESC LIMIT ? OFFSET ?'
     ).bind(limit, offset).all()
 

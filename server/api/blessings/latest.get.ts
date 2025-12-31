@@ -1,8 +1,9 @@
 import { defineEventHandler, getQuery } from 'h3'
+import { useDB } from '~/server/utils/db'
 
 export default defineEventHandler(async (event) => {
   try {
-    const { daojishi_db } = event.context.cloudflare.env
+    const db = useDB(event)
     const query = getQuery(event)
 
     // 获取最后一次查询的时间戳
@@ -18,7 +19,7 @@ export default defineEventHandler(async (event) => {
 
     sql += ' ORDER BY created_at DESC LIMIT 50'
 
-    const { results } = await daojishi_db.prepare(sql).bind(...params).all()
+    const { results } = await db.prepare(sql).bind(...params).all()
 
     return {
       success: true,

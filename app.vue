@@ -1,6 +1,6 @@
 <template>
   <div class="countdown-container">
-    <div class="content">
+    <div class="content" v-show="!isImmersiveMode">
       <h1 v-if="!isNewYear" class="title">2026 新年倒计时</h1>
 
       <div v-if="!isNewYear" class="countdown">
@@ -33,14 +33,22 @@
     </div>
 
     <!-- 弹幕祝福按钮 -->
-    <button v-if="danmuEnabled" class="blessing-toggle-btn" @click="toggleBlessingForm">
+    <button v-if="danmuEnabled && !isImmersiveMode" class="blessing-toggle-btn" @click="toggleBlessingForm">
       {{ showBlessingForm ? '✕' : '💬 发送祝福' }}
     </button>
 
     <!-- 历史祝福按钮 -->
-    <button v-if="danmuEnabled" class="history-toggle-btn" @click="toggleHistoryPanel">
+    <button v-if="danmuEnabled && !isImmersiveMode" class="history-toggle-btn" @click="toggleHistoryPanel">
       {{ showHistoryPanel ? '✕' : '📜 历史祝福' }}
     </button>
+
+    <!-- 沉浸式模式按钮 -->
+    <button v-if="!isImmersiveMode" class="immersive-toggle-btn" @click="toggleImmersiveMode">
+      🎬 沉浸模式
+    </button>
+
+    <!-- 沉浸式模式遮罩层 -->
+    <div v-if="isImmersiveMode" class="immersive-overlay" @click="exitImmersiveMode"></div>
 
     <!-- 祝福输入表单 -->
     <div class="blessing-form" v-if="showBlessingForm">
@@ -171,6 +179,9 @@ const loadingHistory = ref(false)
 const historyContent = ref<HTMLElement | null>(null)
 const lastUpdateTime = ref<string>('')
 let historyPollingInterval: ReturnType<typeof setInterval> | null = null
+
+// 沉浸式模式状态
+const isImmersiveMode = ref(false)
 
 const updateCountdown = () => {
   if (isTestMode.value) return
@@ -504,12 +515,28 @@ const toggleDanmuMode = () => {
   }
 }
 
+// 切换沉浸式模式
+const toggleImmersiveMode = () => {
+  isImmersiveMode.value = !isImmersiveMode.value
+
+  if (isImmersiveMode.value) {
+    // 进入沉浸式模式时，隐藏所有按钮和面板
+    showBlessingForm.value = false
+    showHistoryPanel.value = false
+  }
+}
+
+// 退出沉浸式模式
+const exitImmersiveMode = () => {
+  isImmersiveMode.value = false
+}
+
 const handleKeyPress = (event: KeyboardEvent) => {
   if (event.key.toLowerCase() === 't') {
     testEnd()
   }
   if (event.key.toLowerCase() === 'm') {
-    toggleDanmuMode()
+    toggleImmersiveMode()
   }
 }
 
@@ -895,6 +922,42 @@ onUnmounted(() => {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
+/* 沉浸式模式按钮 */
+.immersive-toggle-btn {
+  position: fixed;
+  top: 2rem;
+  right: 2rem;
+  padding: 1rem 2rem;
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(10px);
+  border: 2px solid white;
+  color: white;
+  border-radius: 50px;
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 600;
+  z-index: 1000;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+
+.immersive-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.5);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+
+/* 沉浸式模式遮罩层 */
+.immersive-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 999;
+  cursor: pointer;
+}
+
 /* 祝福输入表单 */
 .blessing-form {
   position: fixed;
@@ -1003,6 +1066,23 @@ onUnmounted(() => {
     right: 1rem;
     bottom: 5rem;
     width: auto;
+    max-height: 60vh;
+  }
+
+  .immersive-toggle-btn {
+    top: 1rem;
+    right: 1rem;
+    padding: 0.8rem 1.5rem;
+    font-size: 0.9rem;
+  }
+
+  /* 手机端优化倒计时显示 */
+  .countdown {
+    gap: 0.5rem;
+  }
+
+  .content {
+    padding: 1rem;
   }
 }
 
