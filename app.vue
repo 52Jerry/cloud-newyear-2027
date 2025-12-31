@@ -1044,42 +1044,84 @@ onUnmounted(() => {
 
   .blessing-toggle-btn {
     bottom: 1rem;
-    right: 1rem;
-    padding: 0.8rem 1.5rem;
-    font-size: 0.9rem;
+    right: 0.5rem;
+    padding: 0.7rem 1.2rem;
+    font-size: 0.85rem;
   }
 
   .blessing-form {
     bottom: 4.5rem;
-    right: 1rem;
-    left: 1rem;
+    right: 0.5rem;
+    left: 0.5rem;
     flex-direction: column;
+    gap: 0.4rem;
   }
 
   .blessing-input {
     width: 100%;
+    padding: 0.7rem 1rem;
+    font-size: 0.9rem;
+  }
+
+  .nickname-input {
+    font-size: 0.9rem;
+  }
+
+  .blessing-submit-btn {
+    padding: 0.7rem 1.2rem;
+    font-size: 0.9rem;
   }
 
   .history-toggle-btn {
     bottom: 1rem;
-    left: 1rem;
-    padding: 0.8rem 1.5rem;
-    font-size: 0.9rem;
+    left: 0.5rem;
+    padding: 0.7rem 1.2rem;
+    font-size: 0.85rem;
   }
 
   .history-panel {
-    left: 1rem;
-    right: 1rem;
-    bottom: 5rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 4.5rem;
     width: auto;
-    max-height: 60vh;
+    max-height: 50vh;
+  }
+
+  .history-header {
+    padding: 0.8rem 1rem;
+  }
+
+  .history-header h3 {
+    font-size: 1rem;
+  }
+
+  .history-item {
+    padding: 0.6rem 0.8rem;
+  }
+
+  .history-nickname {
+    font-size: 0.85rem;
+  }
+
+  .history-time {
+    font-size: 0.7rem;
+  }
+
+  .history-text {
+    font-size: 0.85rem;
+  }
+
+  /* 手机端弹幕优化 */
+  .blessing-item {
+    font-size: 1rem;
+    padding: 0.4rem 0.8rem;
   }
 
   .immersive-toggle-btn {
-    top: 1rem;
-    right: 1rem;
-    padding: 0.8rem 1.5rem;
-    font-size: 0.9rem;
+    top: 0.5rem;
+    right: 0.5rem;
+    padding: 0.7rem 1.2rem;
+    font-size: 0.85rem;
   }
 
   /* 手机端优化倒计时显示 */
