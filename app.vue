@@ -1,6 +1,6 @@
 <template>
   <div class="countdown-container">
-    <div class="content" v-show="!isImmersiveMode">
+    <div class="content">
       <h1 v-if="!isNewYear" class="title">2026 新年倒计时</h1>
 
       <div v-if="!isNewYear" class="countdown">
@@ -98,7 +98,7 @@
     </div>
 
     <!-- 弹幕容器 -->
-    <div v-if="danmuEnabled" class="blessings-container">
+    <div v-if="danmuEnabled && !isImmersiveMode" class="blessings-container">
       <div
         v-for="blessing in blessings"
         :key="blessing.id"
@@ -606,7 +606,7 @@ onUnmounted(() => {
   gap: 1rem;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .time-block {
@@ -1012,20 +1012,26 @@ onUnmounted(() => {
 
 @media (max-width: 768px) {
   .title {
-    font-size: 2rem;
+    font-size: 1.5rem;
+    margin-bottom: 2rem;
   }
 
   .time-block {
-    min-width: 80px;
-    padding: 1.5rem 1rem;
+    min-width: 60px;
+    padding: 1rem 0.5rem;
   }
 
   .time-value {
-    font-size: 2.5rem;
+    font-size: 2rem;
+  }
+
+  .time-label {
+    font-size: 0.75rem;
   }
 
   .separator {
-    font-size: 2rem;
+    font-size: 1.5rem;
+    margin: 0 0.2rem;
   }
 
   .celebration-text {
@@ -1078,11 +1084,14 @@ onUnmounted(() => {
 
   /* 手机端优化倒计时显示 */
   .countdown {
-    gap: 0.5rem;
+    gap: 0.3rem;
+    flex-wrap: nowrap;
   }
 
   .content {
-    padding: 1rem;
+    padding: 0.5rem;
+    width: 100%;
+    box-sizing: border-box;
   }
 }
 
