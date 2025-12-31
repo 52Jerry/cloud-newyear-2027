@@ -1,3 +1,8 @@
 name = "daojishi"
 compatibility_date = "2024-11-01"
-pages_build_output_dir = ".output/public"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "daojishi_db"
+database_name = "daojishi-db"
+database_id = "27447097-4953-4c2e-abe2-c1f6f3c9694d"

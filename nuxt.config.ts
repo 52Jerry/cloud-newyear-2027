@@ -3,6 +3,8 @@ export default defineNuxtConfig({
   compatibilityDate: '2024-11-01',
   devtools: { enabled: true },
 
+  modules: ['nitro-cloudflare-dev'],
+
   ssr: false,
 
   components: false,
@@ -12,13 +14,29 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    preset: 'static',
+    preset: 'cloudflare-pages',
     prerender: {
       crawlLinks: false,
       routes: ['/']
     },
     externals: {
       inline: ['cookie-es']
+    },
+    cloudflare: {
+      pages: {
+        routes: {
+          exclude: []
+        }
+      }
+    },
+    experimental: {
+      wasm: true
+    }
+  },
+
+  $development: {
+    nitro: {
+      preset: 'cloudflare-module'
     }
   },
 

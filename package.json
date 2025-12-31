@@ -3,10 +3,11 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "nuxt dev",
+    "dev": "concurrently \"npm run dev:build\" \"npm run dev:serve\"",
+    "dev:build": "nuxt build --watch",
+    "dev:serve": "wrangler pages dev dist --compatibility-date=2024-11-01 --d1=daojishi_db --live-reload --persist",
     "build": "nuxt build",
     "generate": "nuxt generate",
-    "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "deploy": "nuxt build && wrangler pages deploy"
   },
@@ -16,7 +17,10 @@
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
-    "@nuxthub/core": "^0.7.0",
+    "@cloudflare/workers-types": "^4.20251231.0",
+    "concurrently": "^9.2.1",
+    "miniflare": "^4.20251217.0",
+    "nitro-cloudflare-dev": "^0.2.2",
     "wrangler": "^4.54.0"
   }
 }
