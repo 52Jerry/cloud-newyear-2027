@@ -8,7 +8,7 @@
 [![Nuxt 3](https://img.shields.io/badge/Nuxt-3.13-00DC82?logo=nuxt.js)](https://nuxt.com/)
 [![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vue.js)](https://vuejs.org/)
 
-[在线预览](https://daojishi.capdien.site/) | [功能演示](#-效果展示) | [快速开始](#-快速开始)
+[在线预览](https://daojishi.capdien.site/) | [功能演示](#-效果展示) | [快速开始](#-快速开始)| [使用说明](#-使用说明)
 
 </div>
 
