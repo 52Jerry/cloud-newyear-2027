@@ -1,0 +1,11 @@
+# 本地开发环境变量
+# 复制此文件为 .dev.vars 并填入实际的值
+
+# 示例：数据库连接
+# DB_URL=your_database_url
+
+# 示例：API 密钥
+# API_KEY=your_api_key
+
+# 示例：其他配置
+# DEBUG=true
