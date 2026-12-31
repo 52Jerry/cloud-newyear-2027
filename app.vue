@@ -1,7 +1,14 @@
 <template>
   <div class="countdown-container">
+    <!-- 新年主题装饰：背景年份水印与两侧宫灯 -->
+    <div class="year-watermark" aria-hidden="true">2027</div>
+    <div class="lantern lantern-left" aria-hidden="true"><span class="lantern-tassel"></span></div>
+    <div class="lantern lantern-right" aria-hidden="true"><span class="lantern-tassel"></span></div>
+
     <div class="content">
-      <h1 v-if="!isNewYear" class="title">2026 新年倒计时</h1>
+      <h1 v-if="!isNewYear" class="title">2027 云端跨年 · 一起倒数</h1>
+      <p v-if="!isNewYear" class="subtitle">岁岁常欢愉 · 年年皆胜意</p>
+      <div v-if="!isNewYear" class="subtitle-divider" aria-hidden="true"></div>
 
       <div v-if="!isNewYear" class="countdown">
         <div class="time-block">
@@ -27,7 +34,7 @@
 
       <div v-if="isNewYear" class="celebration">
         <h2 class="celebration-text">🎉 新年快乐 🎉</h2>
-        <p class="celebration-subtitle">Happy New Year 2026!</p>
+        <p class="celebration-subtitle">Happy New Year 2027!</p>
       </div>
 
     </div>
@@ -42,20 +49,22 @@
       {{ showHistoryPanel ? '✕' : '📜 历史祝福' }}
     </button>
 
-    <!-- 沉浸式模式按钮 -->
-    <button v-if="!isImmersiveMode" class="immersive-toggle-btn" @click="toggleImmersiveMode">
-      🎬 沉浸模式
+    <!-- 沉浸式模式按钮：沉浸态下唯一保留的按钮 -->
+    <button class="immersive-toggle-btn" @click="toggleImmersiveMode">
+      {{ isImmersiveMode ? '✕ 退出沉浸' : '🎬 沉浸模式' }}
     </button>
 
-    <!-- 沉浸式模式遮罩层 -->
-    <div v-if="isImmersiveMode" class="immersive-overlay" @click="exitImmersiveMode"></div>
+    <!-- 手动放烟花按钮 -->
+    <button v-if="!isImmersiveMode" class="firework-toggle-btn" @click="launchFirework">
+      🎆 放烟花
+    </button>
 
     <!-- 祝福输入表单 -->
     <div class="blessing-form" v-if="showBlessingForm">
       <input
         v-model="nicknameInput"
         type="text"
-        placeholder="输入你的昵称..."
+        placeholder="输入你的昵称（默认 AI宠物梦之家）"
         maxlength="20"
         class="blessing-input nickname-input"
       />
@@ -83,7 +92,9 @@
           class="history-item"
         >
           <div class="history-item-header">
-            <span class="history-nickname" :style="{ color: item.color }">{{ item.nickname }}</span>
+            <span class="history-nickname">
+              <span class="history-color-dot" :style="{ background: item.color }"></span>{{ item.nickname }}
+            </span>
             <span class="history-time">{{ formatTime(item.created_at) }}</span>
           </div>
           <div class="history-text">{{ item.text }}</div>
@@ -110,20 +121,18 @@
           textShadow: `0 0 10px ${blessing.color}, 0 0 20px ${blessing.color}`
         }"
       >
-        {{ blessing.text }}
+        <span v-if="blessing.nickname" class="blessing-nickname">{{ blessing.nickname }}：</span>{{ blessing.text }}
       </div>
     </div>
 
-    <div class="fireworks" v-if="isNewYear">
-      <div class="firework" v-for="i in 20" :key="i" :style="{ '--delay': i * 0.2 + 's' }">
-        <div class="particle" v-for="j in 12" :key="j" :style="{ '--angle': j * 30 + 'deg' }"></div>
-      </div>
-    </div>
+    <!-- Canvas 烟花层：常驻氛围 + 点击互动 + 零点齐射 -->
+    <canvas ref="fireworksCanvas" class="fireworks-canvas"></canvas>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { createFireworks, type FireworksEngine } from './utils/fireworks'
 
 const days = ref('00')
 const hours = ref('00')
@@ -133,6 +142,27 @@ const isNewYear = ref(false)
 const isTestMode = ref(false)
 let testInterval: ReturnType<typeof setTimeout> | null = null
 
+// Canvas 烟花引擎
+const fireworksCanvas = ref<HTMLCanvasElement | null>(null)
+let fireworks: FireworksEngine | null = null
+
+const launchFirework = () => {
+  fireworks?.salvo()
+}
+
+// 点击页面空白处即时绽放并分波连放一阵；交互控件区域不触发
+const onStagePointerDown = (event: PointerEvent) => {
+  const target = event.target as HTMLElement | null
+  if (!target) return
+  if (target.closest('button, input, .blessing-form, .history-panel')) return
+  fireworks?.salvo(event.clientX, event.clientY)
+}
+
+// 进入新年（含测试模式 T）时零点齐射
+watch(isNewYear, (value) => {
+  if (value) fireworks?.celebrate()
+})
+
 // 弹幕相关状态
 interface Blessing {
   id: number
@@ -140,6 +170,7 @@ interface Blessing {
   top: number
   duration: number
   color: string
+  nickname?: string
 }
 
 interface BlessingResponse {
@@ -161,6 +192,8 @@ let autoPlayInterval: ReturnType<typeof setInterval> | null = null
 
 // 本地存储的昵称key
 const NICKNAME_STORAGE_KEY = 'user_nickname'
+// 默认署名：用户未填写昵称时使用
+const DEFAULT_NICKNAME = 'AI宠物梦之家'
 
 // 历史祝福相关状态
 interface HistoryItem {
@@ -187,7 +220,8 @@ const updateCountdown = () => {
   if (isTestMode.value) return
 
   const now = new Date()
-  const newYear = new Date('2026-01-01T00:00:00')
+  // 统一以北京时间（UTC+8）2027-01-01 00:00 为零点，全球访问者同步倒数
+  const newYear = new Date('2027-01-01T00:00:00+08:00')
   const diff = newYear.getTime() - now.getTime()
 
   if (diff <= 0) {
@@ -208,6 +242,9 @@ const updateCountdown = () => {
   hours.value = String(h).padStart(2, '0')
   minutes.value = String(m).padStart(2, '0')
   seconds.value = String(s).padStart(2, '0')
+
+  // 最后 10 秒烟花逐渐加密，零点前把气氛推到顶点
+  fireworks?.setIntensity(diff <= 10000 ? 1 - diff / 10000 : 0)
 }
 
 const testEnd = () => {
@@ -237,14 +274,14 @@ const testEnd = () => {
   }, 1000)
 }
 
-// 弹幕颜色数组
+// 弹幕颜色数组：鎏金中国红暖色系（留一抹青蓝作点缀）
 const blessingColors = [
-  '#FF6B6B', '#4ECDC4', '#FFE66D', '#A8E6CF',
-  '#FF8B94', '#95E1D3', '#F38181', '#AA96DA'
+  '#FFD700', '#FFE9A8', '#FF8FA3', '#FFA502',
+  '#FF6B35', '#F9E4B7', '#FFC93C', '#7BDFF2'
 ]
 
 // 显示弹幕的辅助函数
-const showBlessing = (data: { id: number, text: string, color: string }) => {
+const showBlessing = (data: { id: number, text: string, color: string, nickname?: string }) => {
   // 扩大弹幕出现的垂直范围，分布更均匀
   const top = Math.random() * 80 + 10 // 10%-90% 的位置
 
@@ -253,7 +290,8 @@ const showBlessing = (data: { id: number, text: string, color: string }) => {
     text: data.text,
     top: top,
     duration: Math.random() * 3 + 8, // 8-11秒，稍微快一点
-    color: data.color
+    color: data.color,
+    nickname: data.nickname
   }
 
   blessings.value.push(blessing)
@@ -268,20 +306,17 @@ const showBlessing = (data: { id: number, text: string, color: string }) => {
 
 // 添加弹幕
 const addBlessing = async () => {
-  // 验证昵称
-  if (!nicknameInput.value.trim()) {
-    alert('请先输入昵称')
-    return
-  }
-
   // 验证祝福内容
   if (!blessingInput.value.trim()) {
     alert('请输入祝福内容')
     return
   }
 
-  // 保存昵称到本地存储
-  if (import.meta.client) {
+  // 昵称默认使用「AI宠物梦之家」，用户填写了则按用户输入
+  const nickname = nicknameInput.value.trim() || DEFAULT_NICKNAME
+
+  // 只保存用户主动填写的昵称
+  if (import.meta.client && nicknameInput.value.trim()) {
     localStorage.setItem(NICKNAME_STORAGE_KEY, nicknameInput.value.trim())
   }
 
@@ -293,7 +328,7 @@ const addBlessing = async () => {
       body: {
         text: blessingInput.value,
         color: color,
-        nickname: nicknameInput.value.trim()
+        nickname: nickname
       }
     })
 
@@ -301,7 +336,8 @@ const addBlessing = async () => {
       showBlessing({
         id: response.data.id,
         text: response.data.text,
-        color: response.data.color
+        color: response.data.color,
+        nickname: response.data.nickname
       })
 
       // 实时更新历史列表：如果历史面板已打开，将新祝福添加到列表顶部
@@ -317,6 +353,8 @@ const addBlessing = async () => {
       }
 
       blessingInput.value = ''
+      // 祝福发送成功，放一发烟花作为反馈
+      fireworks?.launch()
     }
   } catch (error) {
     console.error('发送祝福失败:', error)
@@ -385,7 +423,11 @@ const handleHistoryScroll = async (event: Event) => {
 
 // 格式化时间
 const formatTime = (dateString: string) => {
-  const date = new Date(dateString)
+  // D1 的 CURRENT_TIMESTAMP 返回 UTC 时间且无时区后缀，需显式按 UTC 解析
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/.test(dateString)
+    ? dateString
+    : dateString.replace(' ', 'T') + 'Z'
+  const date = new Date(normalized)
   const now = new Date()
   const diff = now.getTime() - date.getTime()
 
@@ -453,7 +495,7 @@ const autoPlayBlessings = async () => {
   try {
     // 每次获取2-3条弹幕
     const limit = Math.floor(Math.random() * 2) + 2 // 2或3条
-    const response = await $fetch(`/api/blessings/random?limit=${limit}`) as BlessingResponse & { data: Array<{ id: number, text: string, color: string }> }
+    const response = await $fetch(`/api/blessings/random?limit=${limit}`) as BlessingResponse & { data: Array<{ id: number, text: string, color: string, nickname?: string }> }
     if (response.success && response.data && response.data.length > 0) {
       // 随机延迟显示每条弹幕，避免同时出现
       response.data.forEach((blessing, index) => {
@@ -461,7 +503,8 @@ const autoPlayBlessings = async () => {
           showBlessing({
             id: blessing.id + Date.now() + index, // 确保ID唯一
             text: blessing.text,
-            color: blessing.color
+            color: blessing.color,
+            nickname: blessing.nickname
           })
         }, index * 500) // 每条间隔0.5秒
       })
@@ -526,24 +569,40 @@ const toggleImmersiveMode = () => {
   }
 }
 
-// 退出沉浸式模式
-const exitImmersiveMode = () => {
-  isImmersiveMode.value = false
-}
-
 const handleKeyPress = (event: KeyboardEvent) => {
-  if (event.key.toLowerCase() === 't') {
+  // 输入祝福时不要误触发快捷键
+  const target = event.target as HTMLElement | null
+  if (target?.closest('input, textarea, [contenteditable="true"]')) return
+
+  const key = event.key.toLowerCase()
+  if (key === 't') {
     testEnd()
   }
-  if (event.key.toLowerCase() === 'm') {
+  if (key === 'm') {
     toggleImmersiveMode()
+  }
+  if (key === 'f') {
+    launchFirework()
   }
 }
 
+let countdownInterval: ReturnType<typeof setInterval> | null = null
+
 onMounted(() => {
+  // 初始化烟花引擎（放在倒计时之前，保证后续 watch 能拿到实例）
+  if (fireworksCanvas.value) {
+    fireworks = createFireworks(fireworksCanvas.value)
+  }
+
   updateCountdown()
-  setInterval(updateCountdown, 1000)
+  countdownInterval = setInterval(updateCountdown, 1000)
   window.addEventListener('keydown', handleKeyPress)
+  window.addEventListener('pointerdown', onStagePointerDown)
+
+  // 零点之后才打开页面时，watch 不会触发，这里补一次齐射
+  if (isNewYear.value) {
+    fireworks?.celebrate()
+  }
 
   // 从本地存储加载昵称
   if (import.meta.client) {
@@ -559,9 +618,17 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyPress)
+  window.removeEventListener('pointerdown', onStagePointerDown)
   if (testInterval) {
     clearInterval(testInterval)
   }
+  if (countdownInterval) {
+    clearInterval(countdownInterval)
+  }
+
+  // 释放烟花引擎（rAF、resize 监听、粒子数组）
+  fireworks?.destroy()
+  fireworks = null
 
   // 停止弹幕自动播放
   stopAutoPlay()
@@ -577,13 +644,120 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  /* 鎏金中国红：顶部金光 + 两侧红晕 + 深酒红底 */
+  background:
+    radial-gradient(ellipse 80% 55% at 50% -5%, rgba(255, 215, 0, 0.20) 0%, transparent 70%),
+    radial-gradient(ellipse 50% 60% at 12% 90%, rgba(198, 22, 29, 0.45) 0%, transparent 70%),
+    radial-gradient(ellipse 50% 60% at 88% 85%, rgba(122, 18, 36, 0.55) 0%, transparent 70%),
+    linear-gradient(160deg, #2B0A12 0%, #6B0F24 48%, #330813 100%);
   position: fixed;
   top: 0;
   left: 0;
   margin: 0;
   padding: 0;
   overflow: hidden;
+}
+
+.countdown-container::before {
+  content: '';
+  position: absolute;
+  top: -45%;
+  left: 50%;
+  width: 130vw;
+  height: 130vw;
+  transform: translateX(-50%);
+  background: radial-gradient(circle, rgba(255, 215, 0, 0.10) 0%, transparent 62%);
+  pointer-events: none;
+  animation: halo-breathe 9s ease-in-out infinite;
+}
+
+.countdown-container::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 30%;
+  background: linear-gradient(0deg, rgba(255, 215, 0, 0.07) 0%, transparent 100%);
+  pointer-events: none;
+}
+
+/* 背景年份水印 */
+.year-watermark {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: min(40vw, 560px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  color: rgba(255, 215, 0, 0.05);
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 两侧宫灯 */
+.lantern {
+  position: fixed;
+  top: 62px;
+  width: 54px;
+  height: 72px;
+  border-radius: 50% / 40%;
+  background: linear-gradient(90deg, #7A0E1C 0%, #E63946 42%, #C8161D 68%, #7A0E1C 100%);
+  border: 2px solid rgba(255, 215, 0, 0.8);
+  box-shadow: 0 0 34px rgba(230, 57, 70, 0.5), inset 0 0 20px rgba(255, 215, 0, 0.28);
+  z-index: 4;
+  pointer-events: none;
+  transform-origin: 50% -62px;
+  animation: lantern-sway 4.6s ease-in-out infinite;
+}
+
+.lantern::before {
+  content: '';
+  position: absolute;
+  top: -64px;
+  left: 50%;
+  width: 2px;
+  height: 60px;
+  background: linear-gradient(180deg, rgba(255, 215, 0, 0.9), rgba(255, 215, 0, 0.25));
+}
+
+.lantern::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28px;
+  height: 8px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #D4AF37, #FFE9A8, #D4AF37);
+}
+
+.lantern-tassel {
+  position: absolute;
+  bottom: -38px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 3px;
+  height: 34px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #FFD700, rgba(255, 215, 0, 0.15));
+}
+
+.lantern-left { left: 7%; }
+.lantern-right { right: 7%; animation-delay: -2.3s; }
+
+@keyframes lantern-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes halo-breathe {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
 }
 
 .content {
@@ -595,10 +769,44 @@ onUnmounted(() => {
 
 .title {
   font-size: 3rem;
-  color: white;
-  margin-bottom: 3rem;
-  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.8rem;
+  background: linear-gradient(180deg, #FFF6D8 0%, #FFD700 48%, #D4AF37 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 14px rgba(255, 180, 50, 0.45));
   animation: fadeInDown 1s ease-out;
+}
+
+.subtitle {
+  font-size: 1.05rem;
+  color: rgba(255, 233, 168, 0.78);
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  margin: 0;
+}
+
+.subtitle-divider {
+  width: 200px;
+  height: 1px;
+  margin: 1.3rem auto 2.6rem;
+  background: linear-gradient(90deg, transparent, rgba(255, 215, 0, 0.75), transparent);
+  position: relative;
+}
+
+.subtitle-divider::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: #FFD700;
+  box-shadow: 0 0 12px rgba(255, 215, 0, 0.9);
 }
 
 .countdown {
@@ -610,35 +818,38 @@ onUnmounted(() => {
 }
 
 .time-block {
-  background: rgba(255, 255, 255, 0.2);
+  background: linear-gradient(160deg, rgba(122, 18, 36, 0.72), rgba(43, 10, 18, 0.82));
   backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 215, 0, 0.38);
   border-radius: 16px;
   padding: 2rem 1.5rem;
   min-width: 120px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 215, 0, 0.18);
   animation: scaleIn 0.5s ease-out;
 }
 
 .time-value {
   font-size: 4rem;
   font-weight: bold;
-  color: white;
+  color: #FFE9A8;
+  text-shadow: 0 0 22px rgba(255, 215, 0, 0.45);
   line-height: 1;
   margin-bottom: 0.5rem;
 }
 
 .time-label {
   font-size: 1rem;
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(255, 233, 168, 0.72);
   text-transform: uppercase;
   letter-spacing: 2px;
 }
 
 .separator {
   font-size: 3rem;
-  color: white;
+  color: #FFD700;
   font-weight: bold;
   margin: 0 0.5rem;
+  text-shadow: 0 0 18px rgba(255, 215, 0, 0.55);
 }
 
 .celebration {
@@ -649,7 +860,7 @@ onUnmounted(() => {
 .celebration-text {
   font-size: 6rem;
   color: #ffd700;
-  text-shadow: 0 0 30px rgba(255, 215, 0, 0.8), 0 0 60px rgba(255, 215, 0, 0.4);
+  text-shadow: 0 0 30px rgba(255, 215, 0, 0.85), 0 0 70px rgba(255, 140, 0, 0.5);
   animation: pulse 1.5s infinite;
   margin-bottom: 1rem;
   font-weight: bold;
@@ -657,8 +868,8 @@ onUnmounted(() => {
 
 .celebration-subtitle {
   font-size: 3rem;
-  color: white;
-  text-shadow: 0 0 20px rgba(255, 255, 255, 0.5);
+  color: #FFE9A8;
+  text-shadow: 0 0 24px rgba(255, 215, 0, 0.6);
   animation: fadeInUp 1s ease-out;
   margin-top: 0.5rem;
 }
@@ -667,10 +878,10 @@ onUnmounted(() => {
   margin-top: 2rem;
   padding: 1rem 2rem;
   font-size: 1rem;
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(198, 22, 29, 0.42);
   backdrop-filter: blur(10px);
-  border: 2px solid white;
-  color: white;
+  border: 1.5px solid rgba(255, 215, 0, 0.65);
+  color: #FFE9A8;
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.3s ease;
@@ -679,7 +890,8 @@ onUnmounted(() => {
 }
 
 .test-btn:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(198, 22, 29, 0.68);
+  border-color: #FFD700;
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
@@ -688,72 +900,40 @@ onUnmounted(() => {
   transform: translateY(0);
 }
 
-.fireworks {
-  position: absolute;
-  top: 0;
-  left: 0;
+/* Canvas 烟花层：透明、不拦截点击、位于文字与弹幕之下 */
+.fireworks-canvas {
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 100;
+  z-index: 3;
 }
 
-.firework {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 0;
-  height: 0;
+/* 手动放烟花按钮 */
+.firework-toggle-btn {
+  position: fixed;
+  top: 2rem;
+  left: 2rem;
+  padding: 1rem 2rem;
+  background: rgba(198, 22, 29, 0.42);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(255, 215, 0, 0.65);
+  color: #FFE9A8;
+  border-radius: 50px;
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 600;
+  z-index: 1000;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
 }
 
-.firework:nth-child(odd) {
-  top: 30%;
-  left: 20%;
-}
-
-.firework:nth-child(even) {
-  top: 40%;
-  left: 80%;
-}
-
-.firework:nth-child(3n) {
-  top: 60%;
-  left: 50%;
-}
-
-.firework:nth-child(5n) {
-  top: 25%;
-  left: 70%;
-}
-
-.particle {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  animation: particle-explode 1.5s ease-out infinite;
-  animation-delay: var(--delay);
-  transform-origin: center;
-}
-
-.firework:nth-child(4n) .particle {
-  background: radial-gradient(circle, #ff6b6b, #ff0000);
-  box-shadow: 0 0 10px #ff6b6b;
-}
-
-.firework:nth-child(4n+1) .particle {
-  background: radial-gradient(circle, #4ecdc4, #00d4ff);
-  box-shadow: 0 0 10px #4ecdc4;
-}
-
-.firework:nth-child(4n+2) .particle {
-  background: radial-gradient(circle, #ffe66d, #ffd700);
-  box-shadow: 0 0 10px #ffe66d;
-}
-
-.firework:nth-child(4n+3) .particle {
-  background: radial-gradient(circle, #a8e6cf, #00ff88);
-  box-shadow: 0 0 10px #a8e6cf;
+.firework-toggle-btn:hover {
+  background: rgba(198, 22, 29, 0.68);
+  border-color: #FFD700;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
 /* 弹幕容器 */
@@ -777,10 +957,18 @@ onUnmounted(() => {
   font-weight: 600;
   animation: slideLeft linear;
   padding: 0.5rem 1rem;
-  background: rgba(0, 0, 0, 0.3);
+  background: rgba(43, 10, 18, 0.6);
   backdrop-filter: blur(5px);
+  border: 1px solid rgba(255, 215, 0, 0.28);
   border-radius: 20px;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.25);
   letter-spacing: 1px;
+}
+
+.blessing-nickname {
+  opacity: 0.75;
+  font-size: 0.75em;
+  font-weight: 400;
 }
 
 @keyframes slideLeft {
@@ -848,19 +1036,6 @@ onUnmounted(() => {
   }
 }
 
-@keyframes particle-explode {
-  0% {
-    transform: translate(0, 0) rotate(var(--angle)) translateX(0);
-    opacity: 1;
-    scale: 1;
-  }
-  100% {
-    transform: translate(0, 0) rotate(var(--angle)) translateX(150px);
-    opacity: 0;
-    scale: 0.3;
-  }
-}
-
 @keyframes fadeInUp {
   from {
     opacity: 0;
@@ -878,10 +1053,10 @@ onUnmounted(() => {
   bottom: 2rem;
   right: 2rem;
   padding: 1rem 2rem;
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(198, 22, 29, 0.42);
   backdrop-filter: blur(10px);
-  border: 2px solid white;
-  color: white;
+  border: 1.5px solid rgba(255, 215, 0, 0.65);
+  color: #FFE9A8;
   border-radius: 50px;
   cursor: pointer;
   font-size: 1rem;
@@ -892,7 +1067,8 @@ onUnmounted(() => {
 }
 
 .blessing-toggle-btn:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(198, 22, 29, 0.68);
+  border-color: #FFD700;
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
@@ -903,10 +1079,10 @@ onUnmounted(() => {
   bottom: 2rem;
   left: 2rem;
   padding: 1rem 2rem;
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(198, 22, 29, 0.42);
   backdrop-filter: blur(10px);
-  border: 2px solid white;
-  color: white;
+  border: 1.5px solid rgba(255, 215, 0, 0.65);
+  color: #FFE9A8;
   border-radius: 50px;
   cursor: pointer;
   font-size: 1rem;
@@ -917,7 +1093,8 @@ onUnmounted(() => {
 }
 
 .history-toggle-btn:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(198, 22, 29, 0.68);
+  border-color: #FFD700;
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
@@ -928,10 +1105,10 @@ onUnmounted(() => {
   top: 2rem;
   right: 2rem;
   padding: 1rem 2rem;
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(198, 22, 29, 0.42);
   backdrop-filter: blur(10px);
-  border: 2px solid white;
-  color: white;
+  border: 1.5px solid rgba(255, 215, 0, 0.65);
+  color: #FFE9A8;
   border-radius: 50px;
   cursor: pointer;
   font-size: 1rem;
@@ -942,20 +1119,10 @@ onUnmounted(() => {
 }
 
 .immersive-toggle-btn:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(198, 22, 29, 0.68);
+  border-color: #FFD700;
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-}
-
-/* 沉浸式模式遮罩层 */
-.immersive-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 999;
-  cursor: pointer;
 }
 
 /* 祝福输入表单 */
@@ -972,32 +1139,32 @@ onUnmounted(() => {
 
 .blessing-input {
   padding: 0.8rem 1.2rem;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 246, 229, 0.95);
   backdrop-filter: blur(10px);
-  border: 2px solid white;
+  border: 2px solid rgba(212, 175, 55, 0.75);
   border-radius: 25px;
   font-size: 1rem;
-  color: #333;
+  color: #4A0E1E;
   width: 300px;
   outline: none;
   transition: all 0.3s ease;
 }
 
 .blessing-input:focus {
-  background: white;
-  box-shadow: 0 0 20px rgba(255, 255, 255, 0.5);
+  background: #FFF6E5;
+  box-shadow: 0 0 20px rgba(255, 215, 0, 0.55);
 }
 
 .blessing-input::placeholder {
-  color: #999;
+  color: rgba(122, 14, 28, 0.5);
 }
 
 .blessing-submit-btn {
   padding: 0.8rem 1.5rem;
-  background: rgba(255, 215, 0, 0.9);
-  border: 2px solid #ffd700;
+  background: linear-gradient(135deg, #C8161D, #8B0F1E);
+  border: 2px solid #FFD700;
   border-radius: 25px;
-  color: #333;
+  color: #FFE9A8;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.3s ease;
@@ -1005,15 +1172,56 @@ onUnmounted(() => {
 }
 
 .blessing-submit-btn:hover {
-  background: #ffd700;
+  background: linear-gradient(135deg, #E63946, #A8121F);
   transform: scale(1.05);
-  box-shadow: 0 0 20px rgba(255, 215, 0, 0.6);
+  box-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
 }
 
 @media (max-width: 768px) {
   .title {
     font-size: 1.5rem;
-    margin-bottom: 2rem;
+    margin-bottom: 0.8rem;
+  }
+
+  /* 手机端缩小宫灯并下移，避开顶部按钮 */
+  .lantern {
+    width: 36px;
+    height: 50px;
+    top: 62px;
+    border-width: 1.5px;
+  }
+
+  .lantern::before {
+    top: -60px;
+    height: 56px;
+  }
+
+  .lantern::after {
+    width: 20px;
+    height: 6px;
+  }
+
+  .lantern-tassel {
+    bottom: -28px;
+    height: 24px;
+  }
+
+  .lantern-left { left: 5%; }
+  .lantern-right { right: 5%; }
+
+  .subtitle {
+    font-size: 0.85rem;
+    letter-spacing: 0.25em;
+    text-indent: 0.25em;
+  }
+
+  .subtitle-divider {
+    width: 150px;
+    margin: 1rem auto 1.8rem;
+  }
+
+  .year-watermark {
+    font-size: 60vw;
   }
 
   .time-block {
@@ -1124,6 +1332,13 @@ onUnmounted(() => {
     font-size: 0.85rem;
   }
 
+  .firework-toggle-btn {
+    top: 0.5rem;
+    left: 0.5rem;
+    padding: 0.7rem 1.2rem;
+    font-size: 0.85rem;
+  }
+
   /* 手机端优化倒计时显示 */
   .countdown {
     gap: 0.3rem;
@@ -1144,10 +1359,10 @@ onUnmounted(() => {
   bottom: 6rem;
   width: 400px;
   max-height: 500px;
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 246, 229, 0.97);
   backdrop-filter: blur(10px);
   border-radius: 16px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.32);
   z-index: 1000;
   animation: slideInUp 0.3s ease-out;
   display: flex;
@@ -1156,14 +1371,14 @@ onUnmounted(() => {
 
 .history-header {
   padding: 1rem 1.5rem;
-  border-bottom: 2px solid rgba(102, 126, 234, 0.2);
-  background: rgba(102, 126, 234, 0.1);
+  border-bottom: 2px solid rgba(212, 175, 55, 0.4);
+  background: linear-gradient(90deg, rgba(198, 22, 29, 0.12), rgba(255, 215, 0, 0.14));
   border-radius: 16px 16px 0 0;
 }
 
 .history-header h3 {
   margin: 0;
-  color: #667eea;
+  color: #8B0F1E;
   font-size: 1.2rem;
   font-weight: 600;
 }
@@ -1187,19 +1402,19 @@ onUnmounted(() => {
 }
 
 .history-content::-webkit-scrollbar-thumb {
-  background: rgba(102, 126, 234, 0.3);
+  background: rgba(198, 22, 29, 0.3);
   border-radius: 3px;
 }
 
 .history-content::-webkit-scrollbar-thumb:hover {
-  background: rgba(102, 126, 234, 0.5);
+  background: rgba(198, 22, 29, 0.5);
 }
 
 .history-item {
   padding: 0.8rem 1rem;
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.72);
   border-radius: 12px;
-  border-left: 3px solid #667eea;
+  border-left: 3px solid #C8161D;
   transition: all 0.2s ease;
 }
 
@@ -1219,11 +1434,23 @@ onUnmounted(() => {
 .history-nickname {
   font-weight: 600;
   font-size: 0.9rem;
+  color: #8B0F1E;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.history-color-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 6px currentColor;
 }
 
 .history-time {
   font-size: 0.75rem;
-  color: #999;
+  color: rgba(122, 14, 28, 0.55);
 }
 
 .history-text {
@@ -1238,12 +1465,12 @@ onUnmounted(() => {
 .empty-indicator {
   text-align: center;
   padding: 1rem;
-  color: #999;
+  color: rgba(122, 14, 28, 0.55);
   font-size: 0.9rem;
 }
 
 .loading-indicator {
-  color: #667eea;
+  color: #8B0F1E;
   font-weight: 600;
 }
 </style>
@@ -1254,6 +1481,7 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  background: #2B0A12;
 }
 
 html {

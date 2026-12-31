@@ -6,7 +6,7 @@ export default defineEventHandler(async (event) => {
 
     // 获取最近的 100 条祝福
     const { results } = await daojishi_db.prepare(
-      'SELECT id, text, color, created_at FROM blessings ORDER BY created_at DESC LIMIT 100'
+      'SELECT id, text, color, nickname, created_at FROM blessings ORDER BY created_at DESC LIMIT 100'
     ).all()
 
     return {

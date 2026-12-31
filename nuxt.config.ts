@@ -37,6 +37,10 @@ export default defineNuxtConfig({
   },
 
   vite: {
+    server: {
+      host: '0.0.0.0',
+      allowedHosts: true
+    },
     plugins: [
       {
         name: 'filter-nuxt-components',
@@ -59,11 +63,12 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: '2026 新年倒计时',
+      title: '2027 云端跨年 · 一起倒数',
       meta: [
         { charset: 'utf-8' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-        { name: 'description', content: '2026 跨年倒计时' }
+        { name: 'description', content: '2027 云端跨年倒计时 · 一起倒数，一起送上新年祝福' },
+        { name: 'theme-color', content: '#2B0A12' }
       ]
     }
   }

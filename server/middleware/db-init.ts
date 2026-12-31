@@ -22,6 +22,7 @@ export default defineEventHandler(async (event) => {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             text TEXT NOT NULL,
             color TEXT NOT NULL,
+            nickname TEXT DEFAULT 'AI宠物梦之家',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
           )
         `).run()

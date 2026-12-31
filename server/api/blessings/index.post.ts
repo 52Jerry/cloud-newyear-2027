@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
     // 插入新祝福
     const result = await db.prepare(
       'INSERT INTO blessings (text, color, nickname) VALUES (?, ?, ?)'
-    ).bind(body.text.trim(), body.color || '#FF6B6B', body.nickname || '匿名').run()
+    ).bind(body.text.trim(), body.color || '#FF6B6B', body.nickname?.trim() || 'AI宠物梦之家').run()
 
     return {
       success: true,
@@ -32,7 +32,7 @@ export default defineEventHandler(async (event) => {
         id: result.meta.last_row_id,
         text: body.text.trim(),
         color: body.color || '#FF6B6B',
-        nickname: body.nickname || '匿名'
+        nickname: body.nickname?.trim() || 'AI宠物梦之家'
       }
     }
   } catch (error) {

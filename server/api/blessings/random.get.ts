@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
 
     // 获取随机祝福
     const { results } = await db.prepare(
-      'SELECT id, text, color FROM blessings ORDER BY RANDOM() LIMIT ?'
+      'SELECT id, text, color, nickname FROM blessings ORDER BY RANDOM() LIMIT ?'
     ).bind(limit).all()
 
     return {

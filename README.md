@@ -1,4 +1,6 @@
-# 🎊 2026 新年倒计时
+# 🎊 2027 云端跨年
+
+基于 [bailan-valar/new-year-countdown](https://github.com/bailan-valar/new-year-countdown)（MIT）二改，用于 2026-12-31 云端共聚跨年。
 
 <div align="center">
 
@@ -8,7 +10,7 @@
 [![Nuxt 3](https://img.shields.io/badge/Nuxt-3.13-00DC82?logo=nuxt.js)](https://nuxt.com/)
 [![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vue.js)](https://vuejs.org/)
 
-[在线预览](https://daojishi.capdien.site/) | [功能演示](#-效果展示) | [快速开始](#-快速开始)| [使用说明](#-使用说明)
+[部署指南](#-部署到-cloudflare-pages手动部署指南) | [功能演示](#-效果展示) | [快速开始](#-快速开始)| [使用说明](#-使用说明)
 
 </div>
 
@@ -16,14 +18,14 @@
 
 ## ✨ 功能特性
 
-- ⏰ **实时倒计时** - 精确显示距离 2026 年的天、时、分、秒
+- ⏰ **实时倒计时** - 精确显示距离北京时间 2027-01-01 00:00 的天、时、分、秒
 - 🎊 **弹幕祝福系统** - 支持自定义昵称和祝福内容，实时滚动显示
 - 📜 **历史祝福记录** - 分页加载，自动轮询更新
-- 🎆 **新年烟花特效** - 新年到来时自动触发精美烟花动画
+- 🎆 **3D 透视粒子烟花** - 常驻氛围发射 + 点击互动分波连放（一阵一阵）+ 零点齐射，14 种花型（球形/立体圆环/菊花/心形/柳树/双层/三体星环/螺旋星系/五角星/六瓣花/六角雪花/土星环/蝴蝶/十字裂变），带 z 轴景深（近大远小、近亮远暗）、升空尾迹、重力与发光拖影；另有冲击波光环、二次裂变、火箭洒落火星、爆炸双层闪光核心、深空星点与偶发流星
 - 🌙 **沉浸式模式** - 按 `M` 键进入全屏沉浸体验
 - 🧪 **测试模式** - 按 `T` 键快速测试新年动画效果
 - 📱 **完美适配** - 响应式设计，支持移动端和桌面端
-- ✨ **精美 UI** - 渐变背景 + 毛玻璃效果，视觉体验出色
+- ✨ **鎏金中国红主题** - 深酒红渐变 + 鎏金光晕、垂挂宫灯、「2027」水印与金色毛玻璃，年味十足
 
 ---
 
@@ -56,6 +58,7 @@
 - 🎨 **精美 UI 设计** - 支持沉浸式体验，视觉效果出色
 - ⚡ **基于 Nuxt 3** - 性能优异，开发体验极佳
 - 🌐 **全栈应用** - 前后端一体，部署简单
+- 🎇 **可交互烟花引擎** - 点击页面任意空白处即绽放，发送祝福也会放一发；最后 10 秒自动加密，零点齐射 15 秒
 
 ---
 
@@ -78,12 +81,13 @@
 ### 安装依赖
 
 ```bash
-# 克隆项目
-git clone <your-repo-url>
-cd daojishi
+# 进入项目目录
+cd cloud-newyear-2027
 
 # 安装依赖
 npm install
+# 若本机 npm 全局缓存目录报 EPERM，改用项目内缓存：
+# npm install --cache ./.npm-cache
 ```
 
 ### 本地开发
@@ -108,52 +112,115 @@ node scripts/init-db.js
 ### 构建生产版本
 
 ```bash
-# 构建项目
+# 构建项目（本机若拦截 .nuxt 清理，先移走 .nuxt 目录）
 npm run build
 
-# 预览生产版本
-npm run preview
+# 用 Workers 运行时预览 dist/，行为与线上一致
+npm run dev:serve
 ```
+
+### GitHub Actions 自动部署
+
+推送到 `master` 后，GitHub Actions 会安装锁定的依赖、构建 `dist/`，并发布到 `ai-pet-dream-home` 的生产环境。正式地址为 [rawu.xyz](https://rawu.xyz)。也可以在仓库的 Actions 页面手动运行 **Deploy to Cloudflare Pages**。
+
+首次配置时，在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 添加 `CLOUDFLARE_API_TOKEN`。令牌需拥有目标 Cloudflare 账号的 **Cloudflare Pages: Edit** 权限。自动部署使用现有的 D1 绑定。
 
 ---
 
-## 🌐 部署到 Cloudflare Pages
+## 🌐 部署到 Cloudflare Pages（手动部署指南）
 
-### 1. 创建 Cloudflare D1 数据库
+> 本项目使用 Nitro `cloudflare-pages` preset，产物 `dist/` 中的 `_worker.js` 运行在 Cloudflare Workers 运行时上，配合 D1 存储弹幕祝福。
+> 项目名：`ai-pet-dream-home`　自定义域：`rawu.xyz`（由你在 CF 控制台绑定）
+
+### 前置条件
+
+- Node.js >= 18，依赖已安装（`npm install`）
+- Cloudflare 账号，且 `rawu.xyz` 已接入该账号（NS 已指向 CF）
+- 本地已登录 Wrangler，或持有 API Token
+
+### 0. 认证（二选一）
 
 ```bash
-# 登录 Cloudflare
+# 方式 A：浏览器授权（在本机终端跑，避免代理拦截 localhost 回调）
 npx wrangler login
 
-# 创建 D1 数据库
-npx wrangler d1 create daojishi_db
+# 方式 B：API Token（需 Pages:Edit + D1:Edit 权限）
+export CLOUDFLARE_API_TOKEN="你的token"        # Git Bash / macOS / Linux
+# $env:CLOUDFLARE_API_TOKEN="你的token"        # PowerShell
 ```
 
-### 2. 配置 wrangler.toml
+用 `npx wrangler whoami` 确认认证成功。
 
-将创建的数据库 ID 填入 `wrangler.toml`：
+### 1. 创建 D1 数据库
+
+```bash
+npx wrangler d1 create ai-pet-dream-home-db
+```
+
+复制输出中的 `database_id`，替换 `wrangler.toml` 里的占位符：
 
 ```toml
 [[d1_databases]]
-binding = "DB"
-database_name = "daojishi_db"
-database_id = "your-database-id"
+binding = "daojishi_db"
+database_name = "ai-pet-dream-home-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"   # ← 改成实际 ID
 ```
 
-### 3. 运行数据库迁移
+> ⚠️ `binding` 必须保持 `daojishi_db`。服务端通过 `event.context.cloudflare.env.daojishi_db` 取库，改名会让所有祝福接口报错。
+
+### 2. 远程建表
+
+两个迁移都要执行，且**必须带 `--remote`**（否则只作用于本地模拟库）：
 
 ```bash
-# 执行迁移脚本
-npx wrangler d1 execute daojishi_db --file=./migrations/0001_create_blessings.sql
-npx wrangler d1 execute daojishi_db --file=./migrations/0002_add_nickname.sql
+npx wrangler d1 execute ai-pet-dream-home-db --remote --file=./migrations/0001_create_blessings.sql
+npx wrangler d1 execute ai-pet-dream-home-db --remote --file=./migrations/0002_add_nickname.sql
 ```
 
-### 4. 部署到 Cloudflare Pages
+### 3. 部署
+
+手动部署时，先用 `npm run build` 生成最新的 `dist/`，再按以下命令发布：
 
 ```bash
-# 部署项目
-npm run deploy
+npx wrangler pages deploy dist --project-name ai-pet-dream-home --branch main
 ```
+
+首次执行会自动创建 Pages 项目，并输出 `https://ai-pet-dream-home.pages.dev`。
+
+### 4. 控制台两步（必做）
+
+1. **绑定 D1**：Workers & Pages → `ai-pet-dream-home` → Settings → Functions → D1 database bindings → Add binding
+   - Variable name：`daojishi_db`
+   - D1 database：`ai-pet-dream-home-db`
+   - `wrangler.toml` 的 `[[d1_databases]]` 不保证被 Pages 部署自动应用，缺这步弹幕接口会 500
+2. **绑定自定义域**：同项目 → Custom domains → Set up a custom domain → 填 `rawu.xyz`，证书由 CF 自动签发
+   - ⚠️ 绑定会替换该域名当前指向的内容，确认后再操作
+
+### 5. 验收
+
+- 打开 `https://rawu.xyz`，倒计时显示距 2027-01-01 00:00（北京时间）的剩余时间
+- 点「💬 发送祝福」提交一条，确认弹幕立即出现，刷新后「📜 历史祝福」仍能查到
+- 按 `T` 键可 10 秒测试零点烟花，按 `M` 进入沉浸模式
+- 接口自检：`curl https://rawu.xyz/api/blessings/history`
+
+### 常见问题
+
+| 现象 | 原因 / 处理 |
+|---|---|
+| `npm run deploy` 构建失败 | 本机安全策略拦截 Nuxt 清理 `.nuxt/dist`。不要跑该脚本；确需重新构建时先移走 `.nuxt` 目录，再 `npm run build`，然后按第 3 步上传 `dist/` |
+| `npm install` 报 EPERM | 本机 npm 全局缓存目录权限问题，用 `npm install --cache ./.npm-cache` 绕过 |
+| 发送祝福 500 | D1 绑定缺失或 binding 名不是 `daojishi_db`；或远程迁移未带 `--remote` |
+| `wrangler login` 超时 | 浏览器跳到 `localhost:8976/oauth/callback` 后被本机代理拦截，wrangler 收不到 code。改用方式 B 的 API Token |
+| 历史祝福时间差 8 小时 | 已修复（按 UTC 解析 D1 的 `CURRENT_TIMESTAMP`）；若自行改动 `formatTime` 需注意 |
+
+### 本地模拟线上环境
+
+```bash
+npm run dev:serve
+# 等价于 wrangler pages dev dist --d1=daojishi_db --live-reload --persist
+```
+
+该命令用 Workers 运行时跑 `dist/`，行为与线上一致，适合部署前验证。
 
 ---
 
@@ -162,14 +229,18 @@ npm run deploy
 ### 基本操作
 
 1. **查看倒计时** - 打开页面即可看到实时倒计时
-2. **发送祝福** - 点击右下角按钮，输入昵称和祝福内容
+2. **发送祝福** - 点击右下角按钮，输入昵称和祝福内容；发送成功会放一发烟花
 3. **查看历史** - 点击左下角按钮，查看所有历史祝福
-4. **沉浸模式** - 点击右上角按钮或按 `M` 键进入沉浸式体验
+4. **放烟花** - 点击页面任意空白处、点左上角「🎆 放烟花」或按 `F` 键，都会**一阵一阵连放**：首发即时绽放，随后三波递进错峰升空（每波共用同一花型，由规整到华丽），约 2 秒一轮；连续点击可叠加多轮
+5. **沉浸模式** - 点击右上角按钮或按 `M` 键进入；沉浸态**只保留一个「✕ 退出沉浸」按钮**，弹幕、表单、历史面板与其它按钮全部隐藏，点击空白处仍可放烟花
 
 ### 快捷键
 
+- `F` - 放一发升空烟花
 - `M` - 切换沉浸式模式
-- `T` - 开启测试模式（10 秒倒计时）
+- `T` - 开启测试模式（10 秒倒计时，结束后触发零点齐射）
+
+> 输入框聚焦时快捷键自动禁用，不会误触发；系统开启「减少动态效果」时会关闭常驻自动发射并降低粒子量。
 
 ---
 
@@ -206,7 +277,25 @@ npm run deploy
 
 <div align="center">
 
-**🎉 祝你 2026 年快乐！🎉**
+**🎉 祝你 2027 年快乐！🎉**
+
+## 本 fork 的改动
+
+- 目标年份改为 2027，并固定为北京时间 `2027-01-01T00:00:00+08:00`，全球访问者同步倒数
+- 页面标题、庆祝文案、站点 title/description 全部改为 2027 云端跨年
+- 修复 `server/middleware/db-init.ts` 自动建表缺少 `nickname` 列导致发送祝福失败的 bug
+- 弹幕显示发送者昵称；`/api/blessings` 与 `/api/blessings/random` 补齐 nickname 字段
+- 修正历史祝福相对时间：D1 的 `CURRENT_TIMESTAMP` 为 UTC 无时区后缀，按 UTC 解析避免 8 小时偏差
+- `vite.server` 允许反向代理 host，支持发布到公网
+- 祝福默认署名改为「AI宠物梦之家」，用户填写昵称则优先用用户输入
+- `wrangler.toml` 项目名改为 `ai-pet-dream-home`、D1 库名改为 `ai-pet-dream-home-db`，自定义域 `rawu.xyz`
+- 用 `utils/fireworks.ts` 的 Canvas 粒子引擎替换原来只在零点出现的纯 CSS 烟花：常驻自动发射、点击空白/按钮/快捷键 `F` 互动、发送祝福反馈、最后 10 秒加密、零点齐射；含 DPR 限制、粒子上限、页面隐藏暂停、移动端与 reduced-motion 降级
+- 修复 `setInterval(updateCountdown, 1000)` 未在 `onUnmounted` 清理的定时器泄漏；输入框聚焦时禁用快捷键
+- 配色整体重构为「鎏金中国红」：深酒红多层径向渐变 + 顶部呼吸金光 + 巨型「2027」水印 + 两侧摆动宫灯（移动端缩小）、金色渐变标题与「岁岁常欢愉 · 年年皆胜意」吉祥话、金边红玻璃倒计时块与按钮、米白历史面板；烟花色板与弹幕色板同步换为金红暖色系，历史昵称改为深红字 + 色点以适配浅色面板；补 `theme-color` meta
+- 沉浸模式改为「只留一个按钮」：右上按钮常驻并在 `🎬 沉浸模式` / `✕ 退出沉浸` 间切换，移除全屏点击遮罩，沉浸态下点空白仍可放烟花
+- 烟花引擎升级为 3D 透视粒子：粒子带 `z` 景深按 `FOCAL/(FOCAL+z)` 投影（近大远小 + 深度调光），新增 `orbit`（三条不同倾角立体星环，呼应三体轨道）与 `spiral`（螺旋星系）花型，加 72 个缓慢闪烁的深空星点远景层，粒子数提升到 80~150/发
+- 花型扩充至 14 种：新增 `star`（沿 10 条边铺点的五角星）、`flower`（玫瑰线六瓣金花）、`snowflake`（六角主臂 + 分叉，青白冷色作对比）、`saturn`（球体 + 倾斜星环）、`butterfly`（蝴蝶曲线）、`crossette`（主粒子寿命 55% 时四散裂变）；新增 4 类特效——扩散冲击波光环、二次裂变子粒子（`chrysanthemum`/`saturn` 也有低概率触发）、火箭升空洒落火星、爆炸白核 + 主色光晕，并加入偶发斜划流星
+- 手动放烟花改为「一阵一阵连放」：引擎新增 `salvo(x?, y?, waves=3)`，以点击点/全屏随机为中心，首发即时 `burst` 保证手感，随后按 `WAVE_GROUPS` 三波递进（规整形 → 造型形 → 华丽形），波间隔 340ms、波内错峰 95~175ms、每波 2~4 发且共用同一花型；点击空白、放烟花按钮与 `F` 键均改调 `salvo`，连续点击可叠加多轮；延迟发射统一由 `timers` 登记并在 `destroy` 取消，`celebrate` 也改用同一调度器
 
 Made with ❤️ by [Your Name]
 
