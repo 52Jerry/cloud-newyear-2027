@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             text TEXT NOT NULL,
             color TEXT NOT NULL,
-            nickname TEXT DEFAULT 'AI宠物梦之家',
+            nickname TEXT DEFAULT '',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
           )
         `).run()
@@ -41,6 +41,34 @@ export default defineEventHandler(async (event) => {
           client_id TEXT PRIMARY KEY,
           last_seen DATETIME DEFAULT CURRENT_TIMESTAMP
         )
+      `).run()
+
+      // 留言板：比弹幕祝福更长的留言，独立存储与展示
+      await db.prepare(`
+        CREATE TABLE IF NOT EXISTS board_messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          text TEXT NOT NULL,
+          nickname TEXT DEFAULT '',
+          client_id TEXT DEFAULT '',
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run()
+      await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_board_created_at ON board_messages(created_at DESC)
+      `).run()
+
+      // 聊天区：短消息，按时间正序展示，前端轮询增量拉取
+      await db.prepare(`
+        CREATE TABLE IF NOT EXISTS chat_messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          text TEXT NOT NULL,
+          nickname TEXT DEFAULT '',
+          client_id TEXT DEFAULT '',
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run()
+      await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_chat_created_at ON chat_messages(created_at DESC)
       `).run()
 
       dbInitialized = true

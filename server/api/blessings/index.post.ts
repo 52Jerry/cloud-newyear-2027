@@ -1,5 +1,6 @@
 import { defineEventHandler, readBody } from 'h3'
 import { useDB } from '~/server/utils/db'
+import { randomNickname } from '~/server/utils/nickname'
 
 export default defineEventHandler(async (event) => {
   try {
@@ -21,10 +22,13 @@ export default defineEventHandler(async (event) => {
       }
     }
 
+    // 未填昵称时生成一个随机昵称
+    const nickname = (typeof body.nickname === 'string' ? body.nickname.trim() : '').slice(0, 20) || randomNickname()
+
     // 插入新祝福
     const result = await db.prepare(
       'INSERT INTO blessings (text, color, nickname) VALUES (?, ?, ?)'
-    ).bind(body.text.trim(), body.color || '#FF6B6B', body.nickname?.trim() || 'AI宠物梦之家').run()
+    ).bind(body.text.trim(), body.color || '#FF6B6B', nickname).run()
 
     return {
       success: true,
@@ -32,7 +36,7 @@ export default defineEventHandler(async (event) => {
         id: result.meta.last_row_id,
         text: body.text.trim(),
         color: body.color || '#FF6B6B',
-        nickname: body.nickname?.trim() || 'AI宠物梦之家'
+        nickname
       }
     }
   } catch (error) {

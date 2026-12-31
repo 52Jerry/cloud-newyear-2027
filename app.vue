@@ -103,45 +103,73 @@
       {{ showBlessingForm ? '✕' : '💬 发送祝福' }}
     </button>
 
-    <!-- 历史祝福按钮 -->
-    <button v-if="danmuEnabled && !isImmersiveMode" class="history-toggle-btn" @click="toggleHistoryPanel">
-      {{ showHistoryPanel ? '✕' : '📜 历史祝福' }}
-    </button>
+    <!-- 底部左侧共聚入口：历史祝福 / 留言板 / 聊天区，三者互斥 -->
+    <div v-if="!isImmersiveMode" class="bottom-left-dock">
+      <button class="corner-btn" :class="{ 'corner-btn-active': showHistoryPanel }" @click="toggleHistoryPanel">
+        {{ showHistoryPanel ? '✕' : '📜 历史祝福' }}
+      </button>
+      <button class="corner-btn" :class="{ 'corner-btn-active': showBoardPanel }" @click="toggleBoardPanel">
+        {{ showBoardPanel ? '✕' : '📮 留言板' }}
+      </button>
+      <button class="corner-btn" :class="{ 'corner-btn-active': showChatPanel }" @click="toggleChatPanel">
+        {{ showChatPanel ? '✕' : '💬 聊天区' }}
+      </button>
+    </div>
 
     <!-- 在线共聚人数 -->
     <div v-if="!isImmersiveMode && onlineCount !== null" class="online-badge">
       <span class="online-dot" aria-hidden="true"></span>{{ onlineCount }} 人正在一起倒数
     </div>
 
-    <!-- 祝福输入表单 -->
+    <!-- 祝福输入表单：昵称先自动生成一个，可直接改，也可点 🎲 换一个 -->
     <div class="blessing-form" v-if="showBlessingForm">
-      <input
-        v-model="nicknameInput"
-        type="text"
-        placeholder="输入你的昵称（默认 AI宠物梦之家）"
-        maxlength="20"
-        class="blessing-input nickname-input"
-      />
+      <div class="nickname-row">
+        <input
+          v-model="nicknameInput"
+          @input="onNicknameInput"
+          type="text"
+          maxlength="20"
+          aria-label="你的昵称"
+          class="blessing-input nickname-input"
+        />
+        <button class="nickname-roll-btn" @click="rollNickname" title="换一个随机昵称" aria-label="换一个随机昵称">🎲</button>
+        <button
+          class="nickname-mode-chip"
+          :class="{ 'nickname-mode-custom': nicknameMode === 'custom' }"
+          @click="toggleNicknameMode"
+          :title="nicknameMode === 'random' ? '当前是随机昵称，点此切换为自定义' : '当前是自定义昵称，点此用回随机'"
+        >{{ nicknameMode === 'random' ? '随机' : '自定义' }}</button>
+      </div>
       <input
         v-model="blessingInput"
         type="text"
-        placeholder="输入你的新年祝福..."
+        placeholder="写句新年祝福..."
         maxlength="50"
         @keyup.enter="addBlessing"
         class="blessing-input"
       />
-      <button @click="addBlessing" class="blessing-submit-btn" :disabled="sendingBlessing">
-        {{ sendingBlessing ? '发送中...' : '发送' }}
-      </button>
-      <button @click="shareWish" class="blessing-share-btn" title="生成可转发的专属祝福页">
-        🧧 专属链接
-      </button>
+      <div class="blessing-actions">
+        <button @click="addBlessing" class="blessing-submit-btn" :disabled="sendingBlessing">
+          {{ sendingBlessing ? '发送中...' : '发送' }}
+        </button>
+        <button @click="shareWish" class="blessing-share-btn" title="生成可转发的专属祝福页">
+          🧧 专属链接
+        </button>
+      </div>
     </div>
 
     <!-- 历史祝福面板 -->
     <div class="history-panel" v-if="showHistoryPanel">
       <div class="history-header">
-        <h3>历史祝福</h3>
+        <div class="history-header-row">
+          <h3>📜 历史祝福</h3>
+          <button class="panel-close" @click="closePanels">✕</button>
+        </div>
+        <div class="panel-tabs">
+          <button class="panel-tab panel-tab-active">历史祝福</button>
+          <button class="panel-tab" @click="switchPanel('board')">📮 留言板</button>
+          <button class="panel-tab" @click="switchPanel('chat')">💬 聊天区</button>
+        </div>
       </div>
       <div class="history-content" ref="historyContent" @scroll="handleHistoryScroll">
         <div v-if="loadingHistory" class="loading-indicator">加载中...</div>
@@ -163,6 +191,88 @@
         </div>
         <div v-if="historyList.length === 0 && !loadingHistory" class="empty-indicator">
           暂无祝福记录
+        </div>
+      </div>
+    </div>
+
+    <!-- 留言板面板 -->
+    <div class="history-panel board-panel" v-if="showBoardPanel">
+      <div class="history-header">
+        <div class="history-header-row">
+          <h3>📮 留言板</h3>
+          <button class="panel-close" @click="closePanels">✕</button>
+        </div>
+        <div class="panel-tabs">
+          <button class="panel-tab" @click="switchPanel('history')">历史祝福</button>
+          <button class="panel-tab panel-tab-active">📮 留言板</button>
+          <button class="panel-tab" @click="switchPanel('chat')">💬 聊天区</button>
+        </div>
+      </div>
+      <div class="board-compose">
+        <div class="panel-nickname-row">
+          <span class="panel-nickname-label">署名</span>
+          <input v-model="nicknameInput" @input="onNicknameInput" type="text" maxlength="20" class="panel-input" aria-label="你的昵称" />
+          <button class="panel-nickname-roll" @click="rollNickname" title="换一个随机昵称" aria-label="换一个随机昵称">🎲</button>
+        </div>
+        <textarea v-model="boardInput" maxlength="200" class="panel-textarea" placeholder="写下想留给大家的话..." @keydown.ctrl.enter="sendBoardMessage"></textarea>
+        <div class="compose-foot">
+          <span class="compose-count">{{ boardInput.length }}/200</span>
+          <button class="panel-submit" :disabled="sendingBoard" @click="sendBoardMessage">
+            {{ sendingBoard ? '发布中...' : '发布留言' }}
+          </button>
+        </div>
+      </div>
+      <div class="history-content board-content" ref="boardContent">
+        <div v-if="loadingBoard" class="loading-indicator">加载中...</div>
+        <div v-for="item in boardList" :key="item.id" class="history-item board-item">
+          <div class="history-item-header">
+            <span class="history-nickname">{{ item.nickname }}</span>
+            <span class="history-time">{{ formatTime(item.created_at) }}</span>
+          </div>
+          <div class="history-text board-text">{{ item.text }}</div>
+        </div>
+        <div v-if="boardList.length === 0 && !loadingBoard" class="empty-indicator">还没有留言，来写下第一条吧</div>
+        <button v-if="hasMoreBoard" class="panel-load-more" @click="loadBoardList(currentBoardPage + 1)">加载更多留言</button>
+      </div>
+    </div>
+
+    <!-- 聊天区面板 -->
+    <div class="history-panel chat-panel" v-if="showChatPanel">
+      <div class="history-header">
+        <div class="history-header-row">
+          <h3>💬 聊天区</h3>
+          <button class="panel-close" @click="closePanels">✕</button>
+        </div>
+        <div class="panel-tabs">
+          <button class="panel-tab" @click="switchPanel('history')">历史祝福</button>
+          <button class="panel-tab" @click="switchPanel('board')">📮 留言板</button>
+          <button class="panel-tab panel-tab-active">💬 聊天区</button>
+        </div>
+        <div class="chat-hint">每 3 秒自动刷新 · 大家一起聊</div>
+      </div>
+      <div class="chat-content" ref="chatContent" @scroll="handleChatScroll">
+        <div v-if="chatList.length === 0" class="empty-indicator">还没有人说话，来打个招呼吧</div>
+        <div
+          v-for="msg in chatList"
+          :key="msg.id"
+          class="chat-msg"
+          :class="{ 'chat-msg-mine': msg.client_id && msg.client_id === myClientId }"
+        >
+          <div class="chat-msg-meta">{{ msg.nickname }} · {{ formatTime(msg.created_at) }}</div>
+          <div class="chat-bubble">{{ msg.text }}</div>
+        </div>
+      </div>
+      <div class="chat-compose">
+        <div class="panel-nickname-row">
+          <span class="panel-nickname-label">署名</span>
+          <input v-model="nicknameInput" @input="onNicknameInput" type="text" maxlength="20" class="panel-input" aria-label="你的昵称" />
+          <button class="panel-nickname-roll" @click="rollNickname" title="换一个随机昵称" aria-label="换一个随机昵称">🎲</button>
+        </div>
+        <div class="chat-compose-row">
+          <input v-model="chatInput" type="text" maxlength="140" class="panel-input" placeholder="说点什么..." @keyup.enter="sendChatMessage" />
+          <button class="panel-submit" :disabled="sendingChat" @click="sendChatMessage">
+            {{ sendingChat ? '发送中' : '发送' }}
+          </button>
         </div>
       </div>
     </div>
@@ -240,7 +350,7 @@
           <div class="rp-divider" aria-hidden="true"></div>
           <div class="rp-word">{{ redPacket.word }}</div>
           <div class="rp-wish">{{ redPacket.wish }}</div>
-          <div class="rp-from">—— AI宠物梦之家 敬上</div>
+          <div class="rp-from">—— 2027 云端跨年 敬上</div>
           <div class="rp-actions">
             <button class="rp-btn rp-btn-main" @click="drawRedPacket">🧧 再拆一个</button>
             <button class="rp-btn" @click="sendRedPacketWish">🎊 发上墙</button>
@@ -269,6 +379,7 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { createFireworks, type FireworksEngine } from './utils/fireworks'
 import { createAutoBgm, SYNTH_BGM_TITLE, TRACKS, type PlaylistEngine } from './utils/bgm'
+import { getOrCreateRandomNickname, getNicknameMode, saveNicknameMode, rollRandomNickname, type NicknameMode } from './utils/nickname'
 
 const days = ref('00')
 const hours = ref('00')
@@ -290,7 +401,7 @@ const launchFirework = () => {
 const onStagePointerDown = (event: PointerEvent) => {
   const target = event.target as HTMLElement | null
   if (!target) return
-  if (target.closest('button, input, .blessing-form, .history-panel, .wish-card-overlay, .redpacket-overlay, .redpacket-rain, .control-dock, .track-panel')) return
+  if (target.closest('button, input, textarea, .blessing-form, .history-panel, .board-panel, .chat-panel, .bottom-left-dock, .wish-card-overlay, .redpacket-overlay, .redpacket-rain, .control-dock, .track-panel')) return
   fireworks?.salvo(event.clientX, event.clientY)
 }
 
@@ -324,7 +435,6 @@ interface BlessingResponse {
 
 const blessings = ref<Blessing[]>([])
 const blessingInput = ref('')
-const nicknameInput = ref('')
 const showBlessingForm = ref(false)
 const danmuEnabled = ref(true) // 弹幕开关状态
 const sendingBlessing = ref(false)
@@ -356,10 +466,72 @@ const clearDanmuTimers = () => {
   danmuTimers.clear()
 }
 
-// 本地存储的昵称key
+// ===== 全站统一昵称 =====
+// 先自动生成一个随机昵称填进输入框；用户可以直接改成自定义，也可以点 🎲 换一个。
+// 祝福 / 留言板 / 聊天区 / 专属链接共用同一个署名，模式和自定义名都缓存在本地。
 const NICKNAME_STORAGE_KEY = 'user_nickname'
-// 默认署名：用户未填写昵称时使用
-const DEFAULT_NICKNAME = 'AI宠物梦之家'
+const randomNickname = ref(getOrCreateRandomNickname())
+const nicknameMode = ref<NicknameMode>(getNicknameMode())
+const customNickname = ref('')
+const nicknameInput = ref(randomNickname.value)
+
+const persistNickname = () => {
+  if (!import.meta.client) return
+  try {
+    if (nicknameMode.value === 'custom' && customNickname.value) {
+      localStorage.setItem(NICKNAME_STORAGE_KEY, customNickname.value)
+    } else {
+      localStorage.removeItem(NICKNAME_STORAGE_KEY)
+    }
+    saveNicknameMode(nicknameMode.value)
+  } catch { /* 隐私模式下忽略 */ }
+}
+
+/** 实际用于提交的署名 */
+const activeNickname = (): string =>
+  nicknameMode.value === 'custom' && customNickname.value
+    ? customNickname.value
+    : randomNickname.value
+
+/** 输入框改动：与当前随机名不同即视为自定义，改回或清空则回到随机 */
+const onNicknameInput = () => {
+  const value = nicknameInput.value.trim().slice(0, 20)
+  if (!value || value === randomNickname.value) {
+    nicknameMode.value = 'random'
+    customNickname.value = ''
+  } else {
+    nicknameMode.value = 'custom'
+    customNickname.value = value
+  }
+  persistNickname()
+}
+
+/** 换一个新的随机昵称 */
+const rollNickname = () => {
+  randomNickname.value = rollRandomNickname(randomNickname.value)
+  nicknameInput.value = randomNickname.value
+  nicknameMode.value = 'random'
+  customNickname.value = ''
+  persistNickname()
+  showToast('换成新昵称：' + randomNickname.value)
+}
+
+/** 「随机 / 自定义」切换 */
+const toggleNicknameMode = () => {
+  if (nicknameMode.value === 'custom') {
+    nicknameMode.value = 'random'
+    nicknameInput.value = randomNickname.value
+    customNickname.value = ''
+    persistNickname()
+    showToast('已用回随机昵称')
+  } else {
+    nicknameMode.value = 'custom'
+    customNickname.value = nicknameInput.value.trim().slice(0, 20) || randomNickname.value
+    nicknameInput.value = customNickname.value
+    persistNickname()
+    showToast('可以直接修改昵称了')
+  }
+}
 
 // 历史祝福相关状态
 interface HistoryItem {
@@ -378,6 +550,227 @@ const loadingHistory = ref(false)
 const historyContent = ref<HTMLElement | null>(null)
 const lastUpdateTime = ref<string>('')
 let historyPollingInterval: ReturnType<typeof setInterval> | null = null
+
+// ===== 共聚面板：留言板 / 聊天区 =====
+interface BoardItem {
+  id: number
+  text: string
+  nickname: string
+  client_id: string
+  created_at: string
+}
+interface ChatItem {
+  id: number
+  text: string
+  nickname: string
+  client_id: string
+  created_at: string
+}
+
+const showBoardPanel = ref(false)
+const showChatPanel = ref(false)
+const boardList = ref<BoardItem[]>([])
+const chatList = ref<ChatItem[]>([])
+const boardInput = ref('')
+const chatInput = ref('')
+const sendingBoard = ref(false)
+const sendingChat = ref(false)
+const loadingBoard = ref(false)
+const currentBoardPage = ref(1)
+const hasMoreBoard = ref(false)
+const boardContent = ref<HTMLElement | null>(null)
+const chatContent = ref<HTMLElement | null>(null)
+const myClientId = ref('')
+let boardPollingInterval: ReturnType<typeof setInterval> | null = null
+let chatPollingInterval: ReturnType<typeof setInterval> | null = null
+let chatAtBottom = true
+
+const lastBoardId = () => boardList.value.reduce((max, item) => Math.max(max, item.id), 0)
+const lastChatId = () => chatList.value.reduce((max, item) => Math.max(max, item.id), 0)
+
+const startBoardPolling = () => {
+  if (boardPollingInterval) return
+  boardPollingInterval = setInterval(() => { pollBoardLatest() }, 3000)
+}
+const stopBoardPolling = () => {
+  if (boardPollingInterval) { clearInterval(boardPollingInterval); boardPollingInterval = null }
+}
+const startChatPolling = () => {
+  if (chatPollingInterval) return
+  chatPollingInterval = setInterval(() => { pollChatMessages() }, 3000)
+}
+const stopChatPolling = () => {
+  if (chatPollingInterval) { clearInterval(chatPollingInterval); chatPollingInterval = null }
+}
+
+// 三个面板互斥，同一时间只开一个，关闭时停掉全部轮询
+const closePanels = () => {
+  showHistoryPanel.value = false
+  showBoardPanel.value = false
+  showChatPanel.value = false
+  stopHistoryPolling()
+  stopBoardPolling()
+  stopChatPolling()
+}
+
+const openPanel = async (which: 'history' | 'board' | 'chat') => {
+  closePanels()
+  if (which === 'history') {
+    showHistoryPanel.value = true
+    if (historyList.value.length === 0) await loadHistoryList()
+    startHistoryPolling()
+  } else if (which === 'board') {
+    showBoardPanel.value = true
+    if (boardList.value.length === 0) await loadBoardList(1)
+    startBoardPolling()
+  } else {
+    showChatPanel.value = true
+    await loadChatMessages()
+    await nextTick()
+    scrollChatToBottom()
+    startChatPolling()
+  }
+}
+
+const switchPanel = (which: 'history' | 'board' | 'chat') => openPanel(which)
+const toggleBoardPanel = () => showBoardPanel.value ? closePanels() : openPanel('board')
+const toggleChatPanel = () => showChatPanel.value ? closePanels() : openPanel('chat')
+
+// 留言板：分页加载 + 增量轮询
+const loadBoardList = async (page = 1) => {
+  if (loadingBoard.value) return
+  loadingBoard.value = true
+  try {
+    const response: any = await $fetch(`/api/board?page=${page}&limit=20`)
+    if (response.success && response.data) {
+      const items = response.data.items as BoardItem[]
+      if (page === 1) {
+        boardList.value = items
+      } else {
+        const seen = new Set(boardList.value.map(item => item.id))
+        boardList.value = [...boardList.value, ...items.filter(item => !seen.has(item.id))]
+      }
+      hasMoreBoard.value = response.data.hasMore
+      currentBoardPage.value = page
+    }
+  } catch (error) {
+    console.error('加载留言失败:', error)
+  } finally {
+    loadingBoard.value = false
+  }
+}
+
+const pollBoardLatest = async () => {
+  if (!showBoardPanel.value) return
+  // 列表为空时没有可用的 after，直接重载第一页，保证能收到别人的新留言
+  if (lastBoardId() === 0) { await loadBoardList(1); return }
+  try {
+    const response: any = await $fetch(`/api/board/latest?after=${lastBoardId()}`)
+    if (response.success && response.data?.items?.length) {
+      const seen = new Set(boardList.value.map(item => item.id))
+      const fresh = (response.data.items as BoardItem[]).filter(item => !seen.has(item.id))
+      if (fresh.length) boardList.value = [...fresh, ...boardList.value]
+    }
+  } catch (error) {
+    console.error('轮询最新留言失败:', error)
+  }
+}
+
+const sendBoardMessage = async () => {
+  if (sendingBoard.value) return
+  const text = boardInput.value.trim()
+  if (!text) { showToast('先写点什么再发布吧'); return }
+  if (text.length > 200) { showToast('留言最多 200 字'); return }
+  sendingBoard.value = true
+  try {
+    const response: any = await $fetch('/api/board', {
+      method: 'POST',
+      body: { text, nickname: activeNickname(), client_id: myClientId.value }
+    })
+    if (response.success && response.data) {
+      const item = response.data as BoardItem
+      boardList.value = [item, ...boardList.value.filter(x => x.id !== item.id)]
+      boardInput.value = ''
+      showToast('留言已发布 📮')
+      await nextTick()
+      if (boardContent.value) boardContent.value.scrollTop = 0
+    } else {
+      showToast(response?.error || '发布失败，请稍后再试')
+    }
+  } catch (error) {
+    console.error('发布留言失败:', error)
+    showToast('发布失败，请稍后再试')
+  } finally {
+    sendingBoard.value = false
+  }
+}
+
+// 聊天区：首次最近 40 条，之后按 id 增量，3 秒准实时
+const loadChatMessages = async () => {
+  try {
+    const response: any = await $fetch('/api/chat')
+    if (response.success && response.data) chatList.value = response.data.items as ChatItem[]
+  } catch (error) {
+    console.error('加载聊天消息失败:', error)
+  }
+}
+
+const pollChatMessages = async () => {
+  if (!showChatPanel.value) return
+  try {
+    const response: any = await $fetch(`/api/chat?after=${lastChatId()}`)
+    if (response.success && response.data?.items?.length) {
+      const seen = new Set(chatList.value.map(item => item.id))
+      const fresh = (response.data.items as ChatItem[]).filter(item => !seen.has(item.id))
+      if (fresh.length) {
+        chatList.value = [...chatList.value, ...fresh].slice(-80)
+        await nextTick()
+        if (chatAtBottom) scrollChatToBottom()
+      }
+    }
+  } catch (error) {
+    console.error('轮询聊天消息失败:', error)
+  }
+}
+
+const scrollChatToBottom = () => {
+  const el = chatContent.value
+  if (el) { el.scrollTop = el.scrollHeight; chatAtBottom = true }
+}
+
+const handleChatScroll = (event: Event) => {
+  const el = event.target as HTMLElement
+  chatAtBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+}
+
+const sendChatMessage = async () => {
+  if (sendingChat.value) return
+  const text = chatInput.value.trim()
+  if (!text) { showToast('先说点什么吧'); return }
+  if (text.length > 140) { showToast('消息最多 140 字'); return }
+  sendingChat.value = true
+  try {
+    const response: any = await $fetch('/api/chat', {
+      method: 'POST',
+      body: { text, nickname: activeNickname(), client_id: myClientId.value }
+    })
+    if (response.success && response.data) {
+      const item = response.data as ChatItem
+      if (!chatList.value.some(x => x.id === item.id)) chatList.value = [...chatList.value, item].slice(-80)
+      chatInput.value = ''
+      chatAtBottom = true
+      await nextTick()
+      scrollChatToBottom()
+    } else {
+      showToast(response?.error || '发送失败，请稍后再试')
+    }
+  } catch (error) {
+    console.error('发送聊天消息失败:', error)
+    showToast('发送失败，请稍后再试')
+  } finally {
+    sendingChat.value = false
+  }
+}
 
 // 沉浸式模式状态
 const isImmersiveMode = ref(false)
@@ -430,7 +823,7 @@ const closeWishCard = () => {
 
 const shareWish = async () => {
   const text = blessingInput.value.trim() || '新岁启封，万事胜意'
-  const from = nicknameInput.value.trim() || DEFAULT_NICKNAME
+  const from = activeNickname()
   const url = new URL(window.location.href)
   url.search = ''
   url.hash = ''
@@ -829,13 +1222,8 @@ const addBlessing = async () => {
     return
   }
 
-  // 昵称默认使用「AI宠物梦之家」，用户填写了则按用户输入
-  const nickname = nicknameInput.value.trim() || DEFAULT_NICKNAME
-
-  // 只保存用户主动填写的昵称
-  if (import.meta.client && nicknameInput.value.trim()) {
-    localStorage.setItem(NICKNAME_STORAGE_KEY, nicknameInput.value.trim())
-  }
+  // 全站统一署名：随机昵称或用户自定义昵称
+  const nickname = activeNickname()
 
   const color = blessingColors[Math.floor(Math.random() * blessingColors.length)]
 
@@ -897,24 +1285,8 @@ const toggleBlessingForm = () => {
   showBlessingForm.value = !showBlessingForm.value
 }
 
-// 切换历史祝福面板
-const toggleHistoryPanel = async () => {
-  if (!showHistoryPanel.value && !danmuEnabled.value) {
-    showToast('请先开启弹幕再查看历史祝福')
-    return
-  }
-  showHistoryPanel.value = !showHistoryPanel.value
-  if (showHistoryPanel.value) {
-    if (historyList.value.length === 0) {
-      await loadHistoryList()
-    }
-    // 开启轮询
-    startHistoryPolling()
-  } else {
-    // 关闭轮询
-    stopHistoryPolling()
-  }
-}
+// 切换历史祝福面板（与留言板、聊天区互斥；不再依赖弹幕开关）
+const toggleHistoryPanel = () => showHistoryPanel.value ? closePanels() : openPanel('history')
 
 // 加载历史祝福列表
 const loadHistoryList = async (page = 1) => {
@@ -1102,7 +1474,7 @@ const toggleImmersiveMode = () => {
   if (isImmersiveMode.value) {
     // 进入沉浸：收起全部面板与弹层，清空正在飘的红包并暂停自动红包雨
     showBlessingForm.value = false
-    showHistoryPanel.value = false
+    closePanels()
     showTrackPanel.value = false
     settingsOpen.value = false
     closeRedPacket()
@@ -1141,11 +1513,30 @@ const handleKeyPress = (event: KeyboardEvent) => {
   if (key === 'y') {
     startRedPacketRain()
   }
+  if (key === 'b') {
+    toggleBoardPanel()
+  }
+  if (key === 'c') {
+    toggleChatPanel()
+  }
 }
 
 let countdownInterval: ReturnType<typeof setInterval> | null = null
 
 onMounted(() => {
+  // 客户端标识 + 恢复昵称：自定义模式读回自定义名，其余沿用已生成的随机昵称
+  myClientId.value = getClientId()
+  if (nicknameMode.value === 'custom') {
+    const savedCustom = (localStorage.getItem(NICKNAME_STORAGE_KEY) || '').trim().slice(0, 20)
+    if (savedCustom) {
+      customNickname.value = savedCustom
+      nicknameInput.value = savedCustom
+    } else {
+      nicknameMode.value = 'random'
+      nicknameInput.value = randomNickname.value
+    }
+  }
+
   // 初始化烟花引擎（放在倒计时之前，保证后续 watch 能拿到实例）
   if (fireworksCanvas.value) {
     fireworks = createFireworks(fireworksCanvas.value)
@@ -1165,14 +1556,6 @@ onMounted(() => {
   // 红包雨：过一会儿自动来一阵
   scheduleRedPacketRain()
 
-  // 从本地存储加载昵称
-  if (import.meta.client) {
-    const savedNickname = localStorage.getItem(NICKNAME_STORAGE_KEY)
-    if (savedNickname) {
-      nicknameInput.value = savedNickname
-    }
-  }
-
   // 启动弹幕自动播放
   startAutoPlay()
 
@@ -1185,7 +1568,7 @@ onMounted(() => {
   if (wish) {
     wishCard.value = {
       text: wish.slice(0, 50),
-      from: (params.get('from') || DEFAULT_NICKNAME).slice(0, 20)
+      from: (params.get('from') || activeNickname()).slice(0, 20)
     }
   }
 })
@@ -1206,8 +1589,10 @@ onUnmounted(() => {
 
   // 停止弹幕自动播放
   stopAutoPlay()
-  // 停止历史祝福轮询
+  // 停止三个共聚面板的轮询
   stopHistoryPolling()
+  stopBoardPolling()
+  stopChatPolling()
   // 清掉所有挂起的延迟弹幕与提示
   clearDanmuTimers()
   if (toastTimer) clearTimeout(toastTimer)
@@ -1759,54 +2144,115 @@ onUnmounted(() => {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
-/* 历史祝福按钮 */
-.history-toggle-btn {
+/* 底部左侧共聚入口：历史祝福 / 留言板 / 聊天区 */
+.bottom-left-dock {
   position: fixed;
   bottom: 2rem;
   left: 2rem;
-  padding: 1rem 2rem;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 14rem);
+}
+
+.corner-btn {
+  padding: 0.75rem 1.1rem;
   background: rgba(20, 4, 9, 0.95);
   border: 1.5px solid rgba(255, 215, 0, 0.65);
   color: #FFF3D6;
   border-radius: 50px;
   cursor: pointer;
-  font-size: 1rem;
+  font-size: 0.9rem;
   font-weight: 700;
+  white-space: nowrap;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
   -webkit-font-smoothing: antialiased;
-  z-index: 1000;
   transition: all 0.3s ease;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
 }
 
-.history-toggle-btn:hover {
+.corner-btn:hover {
   background: rgba(198, 22, 29, 0.68);
   border-color: #FFD700;
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
-/* 祝福输入表单 */
+.corner-btn-active {
+  background: rgba(150, 15, 28, 0.95);
+  border-color: #FFD700;
+}
+
+/* 祝福输入表单：紧凑三行，昵称先生成再允许自己改 */
 .blessing-form {
   position: fixed;
-  bottom: 6rem;
-  right: 2rem;
+  bottom: 5.2rem;
+  right: 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.35rem;
   z-index: 1000;
   animation: slideInUp 0.3s ease-out;
 }
 
+.nickname-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.nickname-row .nickname-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.nickname-roll-btn,
+.nickname-mode-chip {
+  flex: none;
+  height: 34px;
+  padding: 0 0.55rem;
+  border: 1.5px solid rgba(212, 175, 55, 0.75);
+  border-radius: 12px;
+  background: rgba(43, 10, 18, 0.86);
+  color: #FFE9A8;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.nickname-mode-chip {
+  color: #FFD700;
+  border-color: rgba(255, 215, 0, 0.65);
+}
+
+.nickname-mode-custom { background: rgba(198, 22, 29, 0.92); }
+
+.nickname-roll-btn:hover,
+.nickname-mode-chip:hover {
+  background: #C8161D;
+  border-color: #FFD700;
+}
+
+.blessing-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
 .blessing-input {
-  padding: 0.8rem 1.2rem;
+  box-sizing: border-box;
+  padding: 0.5rem 0.85rem;
   background: rgba(255, 246, 229, 0.95);
   backdrop-filter: blur(10px);
-  border: 2px solid rgba(212, 175, 55, 0.75);
-  border-radius: 25px;
-  font-size: 1rem;
+  border: 1.5px solid rgba(212, 175, 55, 0.75);
+  border-radius: 14px;
+  font-size: 0.88rem;
   color: #4A0E1E;
-  width: 300px;
+  width: 250px;
   outline: none;
   transition: all 0.3s ease;
 }
@@ -1821,11 +2267,13 @@ onUnmounted(() => {
 }
 
 .blessing-submit-btn {
-  padding: 0.8rem 1.5rem;
+  flex: 1;
+  padding: 0.5rem 1rem;
   background: linear-gradient(135deg, #C8161D, #8B0F1E);
-  border: 2px solid #FFD700;
-  border-radius: 25px;
+  border: 1.5px solid #FFD700;
+  border-radius: 14px;
   color: #FFE9A8;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.3s ease;
@@ -1840,12 +2288,12 @@ onUnmounted(() => {
 
 /* 专属祝福链接按钮 */
 .blessing-share-btn {
-  padding: 0.6rem 1.2rem;
+  padding: 0.5rem 0.8rem;
   background: rgba(43, 10, 18, 0.72);
   border: 1.5px solid rgba(255, 215, 0, 0.55);
-  border-radius: 25px;
+  border-radius: 14px;
   color: #FFE9A8;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   cursor: pointer;
   transition: all 0.3s ease;
   white-space: nowrap;
@@ -2301,33 +2749,54 @@ onUnmounted(() => {
   }
 
   .blessing-form {
-    bottom: 4.5rem;
+    /* 抬到左下共聚按钮之上，避免表单盖住「历史祝福 / 留言板 / 聊天区」 */
+    bottom: 6.2rem;
     right: 0.5rem;
-    left: 0.5rem;
+    left: auto;
+    max-width: 330px;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: 0.3rem;
   }
 
   .blessing-input {
     width: 100%;
-    padding: 0.7rem 1rem;
-    font-size: 0.9rem;
+    padding: 0.45rem 0.7rem;
+    font-size: 0.82rem;
   }
 
   .nickname-input {
-    font-size: 0.9rem;
+    font-size: 0.82rem;
+  }
+
+  .nickname-roll-btn,
+  .nickname-mode-chip {
+    height: 30px;
+    padding: 0 0.45rem;
+    font-size: 0.72rem;
   }
 
   .blessing-submit-btn {
-    padding: 0.7rem 1.2rem;
-    font-size: 0.9rem;
+    padding: 0.45rem 0.9rem;
+    font-size: 0.82rem;
   }
 
-  .history-toggle-btn {
-    bottom: 1rem;
+  .blessing-share-btn {
+    padding: 0.45rem 0.7rem;
+    font-size: 0.76rem;
+  }
+
+  .bottom-left-dock {
+    bottom: 3.5rem;
     left: 0.5rem;
-    padding: 0.7rem 1.2rem;
-    font-size: 0.85rem;
+    right: 0.5rem;
+    justify-content: center;
+    gap: 0.35rem;
+    max-width: none;
+  }
+
+  .corner-btn {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.75rem;
   }
 
   .history-panel {
@@ -2950,6 +3419,227 @@ onUnmounted(() => {
     letter-spacing: 4px;
     text-indent: 4px;
   }
+}
+
+/* ===== 共聚面板：Tab 切换 / 留言板 / 聊天区 ===== */
+.history-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.panel-close {
+  background: none;
+  border: none;
+  color: #8B0F1E;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.1rem 0.4rem;
+  cursor: pointer;
+}
+
+.panel-close:hover { color: #C8161D; }
+
+.panel-tabs {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.panel-tab {
+  flex: 1;
+  min-width: 5.5rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid rgba(212, 175, 55, 0.5);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  color: #8B0F1E;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.panel-tab:hover { background: rgba(198, 22, 29, 0.12); }
+
+.panel-tab-active {
+  background: linear-gradient(135deg, rgba(198, 22, 29, 0.9), rgba(139, 15, 30, 0.9));
+  border-color: #C8161D;
+  color: #FFF3D6;
+}
+
+.chat-hint {
+  margin-top: 0.5rem;
+  font-size: 0.72rem;
+  color: rgba(122, 14, 28, 0.6);
+}
+
+.board-compose,
+.chat-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.8rem 1rem;
+  background: rgba(255, 250, 240, 0.6);
+}
+
+.board-compose { border-bottom: 1px solid rgba(212, 175, 55, 0.35); }
+.chat-compose { border-top: 1px solid rgba(212, 175, 55, 0.35); }
+
+.panel-nickname-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.panel-nickname-label {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: rgba(122, 14, 28, 0.75);
+}
+
+.panel-nickname-row .panel-input { flex: 1; min-width: 0; }
+
+.panel-nickname-roll {
+  flex: none;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid rgba(198, 22, 29, 0.3);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.panel-nickname-roll:hover { background: #FFF0D6; border-color: #C8161D; }
+
+.panel-input,
+.panel-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgba(198, 22, 29, 0.3);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #333;
+  font-size: 0.85rem;
+  font-family: inherit;
+  outline: none;
+}
+
+.panel-input:focus,
+.panel-textarea:focus {
+  border-color: #C8161D;
+  box-shadow: 0 0 0 2px rgba(198, 22, 29, 0.12);
+}
+
+.panel-textarea {
+  resize: vertical;
+  min-height: 70px;
+  line-height: 1.5;
+}
+
+.compose-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.compose-count {
+  font-size: 0.75rem;
+  color: rgba(122, 14, 28, 0.6);
+}
+
+.panel-submit {
+  padding: 0.5rem 1.1rem;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #C8161D, #8B0F1E);
+  color: #FFF3D6;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.panel-submit:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.chat-compose-row { display: flex; gap: 0.5rem; }
+.chat-compose-row .panel-input { flex: 1; }
+.chat-compose-row .panel-submit { flex: none; }
+
+.board-content { max-height: 260px; }
+.board-text { white-space: pre-wrap; }
+
+.panel-load-more {
+  align-self: center;
+  padding: 0.45rem 1rem;
+  border: 1px solid rgba(212, 175, 55, 0.6);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #8B0F1E;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-height: 180px;
+  max-height: 280px;
+}
+
+.chat-content::-webkit-scrollbar { width: 6px; }
+.chat-content::-webkit-scrollbar-thumb { background: rgba(198, 22, 29, 0.3); border-radius: 3px; }
+
+.chat-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  max-width: 85%;
+}
+
+.chat-msg-mine { align-self: flex-end; align-items: flex-end; }
+
+.chat-msg-meta {
+  font-size: 0.7rem;
+  color: rgba(122, 14, 28, 0.6);
+  padding: 0 0.3rem;
+}
+
+.chat-bubble {
+  padding: 0.55rem 0.85rem;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  border-radius: 14px 14px 14px 4px;
+  color: #333;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  word-break: break-word;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.chat-msg-mine .chat-bubble {
+  background: linear-gradient(135deg, rgba(198, 22, 29, 0.92), rgba(139, 15, 30, 0.92));
+  border-color: #C8161D;
+  color: #FFF3D6;
+  border-radius: 14px 14px 4px 14px;
+}
+
+@media (max-width: 768px) {
+  .history-panel { bottom: 6.2rem; max-height: 46vh; }
+  .panel-tab { min-width: 4.6rem; font-size: 0.72rem; }
+  .chat-content { max-height: 30vh; min-height: 140px; }
+  .board-content { max-height: 24vh; }
+  .board-compose, .chat-compose { padding: 0.6rem 0.8rem; }
 }
 </style>
 
