@@ -1,6 +1,7 @@
 import { defineEventHandler, readBody } from 'h3'
 import { useDB } from '~/server/utils/db'
 import { randomNickname } from '~/server/utils/nickname'
+import { checkRateLimit, rateLimitKey } from '~/server/utils/rate-limit'
 
 export default defineEventHandler(async (event) => {
   try {
@@ -19,6 +20,16 @@ export default defineEventHandler(async (event) => {
       return {
         success: false,
         error: '祝福内容不能超过50个字符'
+      }
+    }
+
+    // 轻量节流：同一访客 3 秒内只放行一条，挡住脚本批量灌弹幕
+    const clientId = typeof body.client_id === 'string' ? body.client_id.trim().slice(0, 64) : ''
+    const key = rateLimitKey(event, 'blessing', clientId)
+    if (key) {
+      const gate = checkRateLimit(key, 3000)
+      if (gate.limited) {
+        return { success: false, error: `手速太快啦，${gate.retryAfter} 秒后再发一条吧` }
       }
     }
 

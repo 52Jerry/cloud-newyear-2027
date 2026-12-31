@@ -669,7 +669,8 @@ const pollBoardLatest = async () => {
     if (response.success && response.data?.items?.length) {
       const seen = new Set(boardList.value.map(item => item.id))
       const fresh = (response.data.items as BoardItem[]).filter(item => !seen.has(item.id))
-      if (fresh.length) boardList.value = [...fresh, ...boardList.value]
+      // 服务端按 id 正序返回（防漏消息），这里反成最新在前再插到列表头部
+      if (fresh.length) boardList.value = [...fresh.reverse(), ...boardList.value]
     }
   } catch (error) {
     console.error('轮询最新留言失败:', error)
@@ -809,8 +810,13 @@ const pingPresence = async () => {
 }
 
 const startPresence = () => {
+  if (presenceTimer) return
   pingPresence()
   presenceTimer = setInterval(pingPresence, 30000)
+}
+
+const stopPresence = () => {
+  if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null }
 }
 
 // 专属祝福卡：把祝福编码进 URL，打开即展示
@@ -1234,7 +1240,8 @@ const addBlessing = async () => {
       body: {
         text: blessingInput.value,
         color: color,
-        nickname: nickname
+        nickname: nickname,
+        client_id: myClientId.value
       }
     })
 
@@ -1523,6 +1530,29 @@ const handleKeyPress = (event: KeyboardEvent) => {
 
 let countdownInterval: ReturnType<typeof setInterval> | null = null
 
+// 后台标签页暂停所有轮询，回到前台按当前面板状态恢复，省掉大量无效 D1 读
+const pauseBackgroundTasks = () => {
+  stopAutoPlay()
+  stopHistoryPolling()
+  stopBoardPolling()
+  stopChatPolling()
+  stopPresence()
+}
+
+const resumeBackgroundTasks = () => {
+  if (document.hidden) return
+  if (danmuEnabled.value) startAutoPlay()
+  if (showHistoryPanel.value) startHistoryPolling()
+  if (showBoardPanel.value) { startBoardPolling(); pollBoardLatest() }
+  if (showChatPanel.value) { startChatPolling(); pollChatMessages() }
+  startPresence()
+}
+
+const handleVisibilityChange = () => {
+  if (document.hidden) pauseBackgroundTasks()
+  else resumeBackgroundTasks()
+}
+
 onMounted(() => {
   // 客户端标识 + 恢复昵称：自定义模式读回自定义名，其余沿用已生成的随机昵称
   myClientId.value = getClientId()
@@ -1546,6 +1576,7 @@ onMounted(() => {
   countdownInterval = setInterval(updateCountdown, 1000)
   window.addEventListener('keydown', handleKeyPress)
   window.addEventListener('pointerdown', onStagePointerDown)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 
   // 零点之后才打开页面时，watch 不会触发，这里补一次齐射与红包雨
   if (isNewYear.value) {
@@ -1571,11 +1602,15 @@ onMounted(() => {
       from: (params.get('from') || activeNickname()).slice(0, 20)
     }
   }
+
+  // 在后台标签页里被打开时不要立刻开始打接口
+  if (document.hidden) pauseBackgroundTasks()
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyPress)
   window.removeEventListener('pointerdown', onStagePointerDown)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   if (testInterval) {
     clearInterval(testInterval)
   }

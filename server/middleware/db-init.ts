@@ -42,6 +42,10 @@ export default defineEventHandler(async (event) => {
           last_seen DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `).run()
+      // 在线人数统计按 last_seen 过滤，加索引避免全表扫描
+      await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_presence_last_seen ON presence(last_seen)
+      `).run()
 
       // 留言板：比弹幕祝福更长的留言，独立存储与展示
       await db.prepare(`

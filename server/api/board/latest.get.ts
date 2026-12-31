@@ -16,9 +16,11 @@ export default defineEventHandler(async (event) => {
       return { success: true, data: { items: [] } }
     }
 
+    // after 分支按 id 正序取 50 条：哪怕 3 秒内新增超过 20 条也不会漏中间那段
+    // （前端再把结果反序插到列表头部）；since 为兼容旧参数，保持倒序但放宽到 50 条
     const sql = after
-      ? 'SELECT id, text, nickname, client_id, created_at FROM board_messages WHERE id > ? ORDER BY created_at DESC, id DESC LIMIT 20'
-      : 'SELECT id, text, nickname, client_id, created_at FROM board_messages WHERE created_at > ? ORDER BY created_at DESC, id DESC LIMIT 20'
+      ? 'SELECT id, text, nickname, client_id, created_at FROM board_messages WHERE id > ? ORDER BY id ASC LIMIT 50'
+      : 'SELECT id, text, nickname, client_id, created_at FROM board_messages WHERE created_at > ? ORDER BY created_at DESC, id DESC LIMIT 50'
     const { results } = await db.prepare(sql).bind(after || since).all()
 
     return { success: true, data: { items: results } }

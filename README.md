@@ -187,7 +187,9 @@ npx wrangler d1 execute ai-pet-dream-home-db --remote --file=./migrations/0002_a
 npx wrangler d1 execute ai-pet-dream-home-db --remote --file=./migrations/0003_create_board_and_chat.sql
 ```
 
-> 第 3 个迁移创建留言板 `board_messages` 与聊天区 `chat_messages` 两张表。即使忘记执行，`server/middleware/db-init.ts` 也会在首次请求时自动补建（含 `presence` 表），但建议按上面的顺序执行以保证线上库结构清晰。
+> 第 3 个迁移创建留言板 `board_messages` 与聊天区 `chat_messages` 两张表。即使忘记执行，`server/middleware/db-init.ts` 也会在首次请求时自动补建（含 `presence` 表及其 `idx_presence_last_seen` 索引），但建议按上面的顺序执行以保证线上库结构清晰。
+>
+> 另有两个**可选**脚本：`0004_normalize_legacy_nicknames.sql` 批量把历史旧署名换成随机名；`0005_presence_index.sql` 立刻补在线人数索引并清理一天前的旧访客行（心跳本身也会每 5 分钟自动清一次）。需要时按需执行，不必重复跑。
 
 ### 3. 部署
 
@@ -227,6 +229,7 @@ npx wrangler pages deploy dist --project-name ai-pet-dream-home --branch main
 | `wrangler login` 超时 | 浏览器跳到 `localhost:8976/oauth/callback` 后被本机代理拦截，wrangler 收不到 code。改用方式 B 的 API Token |
 | 历史祝福时间差 8 小时 | 已修复（按 UTC 解析 D1 的 `CURRENT_TIMESTAMP`）；若自行改动 `formatTime` 需注意 |
 | 弹幕/历史里还出现「AI宠物梦之家」 | 那是旧版本写进 D1 的历史记录，不是新的默认署名（新版一律随机昵称）。想让旧数据也随机化，执行可选脚本 `npx wrangler d1 execute ai-pet-dream-home-db --remote --file=./migrations/0004_normalize_legacy_nicknames.sql`；**会改写历史署名，按需执行** |
+| 发送时提示「手速太快啦」 | 写接口已加轻量节流：祝福 3 秒 / 留言 5 秒 / 聊天 1 秒同一访客只放行一条，等提示里的秒数再发即可。若线上被脚本集中刷，建议再在 Cloudflare 控制台对 `/api/*` 加一条 Rate Limiting 规则（isolate 内节流不是全局硬限流） |
 
 ### 本地模拟线上环境
 
@@ -363,6 +366,7 @@ npm run dev:serve
 - 修复测试模式不恢复的 bug：`updateCountdown()` 原先在 `diff > 0` 时只更新数字、从不把 `isNewYear` 置回 `false`，导致按 `T` 演示一次后页面永久停在「🎉 新年快乐」直到刷新。现在真实零点未到时会自动切回倒计时并 toast 提示
 - 背景音乐使用本地 MP3 曲库，支持分组选择、懒加载、渐入渐出、循环和 Web Audio 合成兜底。曲目见上方背景音乐章节。
 - 昵称改为「先生成、后自改」：打开页面即生成随机昵称并预填进输入框，支持 🎲 换一个与「随机 / 自定义」模式切换；删掉留言板、聊天区各自独立的昵称输入框，祝福 / 留言 / 聊天 / 专属链接统一取 `activeNickname()`，模式与自定义名缓存在 `localStorage`。祝福表单同时缩窄字号与内边距、把发送与专属链接并为一行，移动端限宽 330px
+- 零点高峰前的稳定性优化：① 新增 `server/utils/rate-limit.ts`，按 `client_id`（兜底 `cf-connecting-ip`）对三个写接口做 isolate 内节流（祝福 3s / 留言 5s / 聊天 1s）；② `/api/blessings/random` 改为「最近 200 条子查询内随机」，避免 `ORDER BY RANDOM()` 全表扫描并让新祝福优先上墙；③ `visibilitychange` 监听在后台标签页暂停弹幕、三路面板轮询与 presence 心跳，回前台按当前面板状态恢复；④ `/api/board/latest` 改 `ORDER BY id ASC LIMIT 50`，修掉 3 秒内新增超过 20 条时中间消息永久拉不到的边界，前端反序后插到列表头；⑤ `presence` 补 `idx_presence_last_seen` 索引，心跳每 5 分钟清一天前旧行；⑥ 删除模板遗留的 `/api/example`（会暴露 D1 binding 名）与 `public/unregister-sw.html`；⑦ `public/_headers` 补 `X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`，Nitro 自动追加的 `/_nuxt/*` 缓存规则不受影响
 
 Made with ❤️ by [Your Name]
 
