@@ -35,8 +35,67 @@
       <div v-if="isNewYear" class="celebration">
         <h2 class="celebration-text">🎉 新年快乐 🎉</h2>
         <p class="celebration-subtitle">Happy New Year 2027!</p>
+        <button class="fortune-btn" @click="drawFortune">🎋 抽一支新年签</button>
+        <div v-if="fortune" class="fortune-card">
+          <div class="fortune-grade">{{ fortune.grade }}</div>
+          <div class="fortune-text">{{ fortune.text }}</div>
+          <button class="fortune-copy-btn" @click="copyFortune">🧧 复制签文</button>
+        </div>
       </div>
 
+    </div>
+
+    <!-- 顶部设置面板：六个功能合成一条可收缩工具栏，沉浸态只留右上角退出按钮 -->
+    <div class="control-dock" :class="{ 'dock-immersive': isImmersiveMode, 'dock-collapsed': !settingsOpen }">
+      <template v-if="!isImmersiveMode">
+        <!-- 收缩开关：收起时页面顶部只剩这一个入口 -->
+        <button class="dock-btn dock-btn-settings" @click="toggleSettings">
+          {{ settingsOpen ? '✕ 收起设置' : '⚙️ 设置' }}
+        </button>
+
+        <!-- 常驻外露：放烟花、拆红包不进设置面板 -->
+        <button class="dock-btn dock-btn-primary" @click="launchFirework">🎆 放烟花</button>
+        <button class="dock-btn dock-btn-redpacket" @click="openRedPacket">🧧 拆红包</button>
+
+        <!-- 收进设置面板：音乐、曲库、沉浸模式、红包雨 -->
+        <template v-if="settingsOpen">
+          <button class="dock-btn" @click="toggleBgm">{{ bgmOn ? '🔇 关闭音乐' : bgmLabel }}</button>
+
+          <!-- 曲库按钮与面板成组，面板锚定在按钮正下方 -->
+          <div class="dock-group">
+            <button class="dock-btn" :class="{ 'dock-btn-active': showTrackPanel }" @click="showTrackPanel = !showTrackPanel">
+              {{ showTrackPanel ? '✕ 收起曲库' : '🎵 曲库 ' + TRACKS.length }}
+            </button>
+            <div v-if="showTrackPanel" class="track-panel">
+              <div class="track-panel-head">
+                <span>🎵 曲库 · {{ TRACKS.length }} 首</span>
+                <button class="track-panel-close" @click="showTrackPanel = false">✕</button>
+              </div>
+              <div class="track-panel-body">
+                <template v-for="group in trackGroups" :key="group.key">
+                  <div class="track-group-title">{{ group.label }}</div>
+                  <button
+                    v-for="item in group.items"
+                    :key="item.index"
+                    class="track-item"
+                    :class="{ 'track-item-active': currentTrackIndex === item.index }"
+                    @click="selectTrack(item.index)"
+                  >
+                    <span class="track-item-index">{{ currentTrackIndex === item.index && bgmOn ? '♪' : String(item.index + 1).padStart(2, '0') }}</span>
+                    <span class="track-item-name">{{ item.track.title }}</span>
+                  </button>
+                </template>
+              </div>
+              <div class="track-panel-foot">点选即播放</div>
+            </div>
+          </div>
+
+          <button class="dock-btn dock-btn-immersive" @click="toggleImmersiveMode">🎬 沉浸模式</button>
+          <button class="dock-btn" @click="startRedPacketRain()">🌧️ 红包雨</button>
+        </template>
+      </template>
+
+      <button v-else class="dock-btn dock-btn-immersive" @click="toggleImmersiveMode">✕ 退出沉浸</button>
     </div>
 
     <!-- 弹幕祝福按钮 -->
@@ -49,15 +108,10 @@
       {{ showHistoryPanel ? '✕' : '📜 历史祝福' }}
     </button>
 
-    <!-- 沉浸式模式按钮：沉浸态下唯一保留的按钮 -->
-    <button class="immersive-toggle-btn" @click="toggleImmersiveMode">
-      {{ isImmersiveMode ? '✕ 退出沉浸' : '🎬 沉浸模式' }}
-    </button>
-
-    <!-- 手动放烟花按钮 -->
-    <button v-if="!isImmersiveMode" class="firework-toggle-btn" @click="launchFirework">
-      🎆 放烟花
-    </button>
+    <!-- 在线共聚人数 -->
+    <div v-if="!isImmersiveMode && onlineCount !== null" class="online-badge">
+      <span class="online-dot" aria-hidden="true"></span>{{ onlineCount }} 人正在一起倒数
+    </div>
 
     <!-- 祝福输入表单 -->
     <div class="blessing-form" v-if="showBlessingForm">
@@ -76,7 +130,12 @@
         @keyup.enter="addBlessing"
         class="blessing-input"
       />
-      <button @click="addBlessing" class="blessing-submit-btn">发送</button>
+      <button @click="addBlessing" class="blessing-submit-btn" :disabled="sendingBlessing">
+        {{ sendingBlessing ? '发送中...' : '发送' }}
+      </button>
+      <button @click="shareWish" class="blessing-share-btn" title="生成可转发的专属祝福页">
+        🧧 专属链接
+      </button>
     </div>
 
     <!-- 历史祝福面板 -->
@@ -118,21 +177,98 @@
           top: blessing.top + '%',
           animationDuration: blessing.duration + 's',
           color: blessing.color,
-          textShadow: `0 0 10px ${blessing.color}, 0 0 20px ${blessing.color}`
+          textShadow: '0 1px 2px rgba(0, 0, 0, 0.95)'
         }"
       >
         <span v-if="blessing.nickname" class="blessing-nickname">{{ blessing.nickname }}：</span>{{ blessing.text }}
       </div>
     </div>
 
+    <!-- 缓慢飘落的金粉 -->
+    <div class="gold-dust" aria-hidden="true"><span v-for="i in 18" :key="i"></span></div>
+
     <!-- Canvas 烟花层：常驻氛围 + 点击互动 + 零点齐射 -->
     <canvas ref="fireworksCanvas" class="fireworks-canvas"></canvas>
+
+    <!-- 页面内轻提示 -->
+    <div v-if="toastMessage" class="toast-message">{{ toastMessage }}</div>
+
+    <!-- 红包雨：飘落的小红包，点中即拆 -->
+    <div v-if="rainPackets.length" class="redpacket-rain">
+      <div
+        v-for="p in rainPackets"
+        :key="p.id"
+        class="rain-packet"
+        :style="{
+          left: p.left + 'vw',
+          animationDelay: p.delay + 's',
+          animationDuration: p.duration + 's',
+          '--rp-scale': p.size,
+          '--rp-rotate': p.rotate + 'deg'
+        }"
+        @click="catchRainPacket(p)"
+      >
+        <span class="rain-packet-flap"></span>
+        <span class="rain-packet-seal">福</span>
+      </div>
+    </div>
+
+    <!-- 吉祥红包：点封套拆开，抽一句新年吉祥话 -->
+    <div v-if="showRedPacket" class="redpacket-overlay" @click.self="closeRedPacket">
+      <button class="redpacket-close" @click="closeRedPacket" aria-label="关闭红包">✕</button>
+
+      <div class="redpacket-stage">
+        <div class="redpacket-halo" aria-hidden="true"></div>
+
+        <!-- 未拆开的红包封套 -->
+        <div v-if="!redPacketOpened" class="redpacket-sealed" @click="drawRedPacket">
+          <div class="redpacket-flap" aria-hidden="true"></div>
+          <div class="redpacket-seal">福</div>
+          <div class="redpacket-sealed-label">2027 · 云端吉祥红包</div>
+          <div class="redpacket-open-hint">点一下，拆开好彩头</div>
+        </div>
+
+        <!-- 拆开后的吉祥话 -->
+        <div v-else class="redpacket-result">
+          <span v-for="i in 12" :key="i" class="rp-coin" aria-hidden="true">¥</span>
+          <div class="rp-label">✦ 2027 吉祥红包 ✦</div>
+          <div class="rp-amount-tag">{{ redPacket.amountLabel }}</div>
+          <div class="rp-amount" :class="{ 'rp-amount-jackpot': redPacket.jackpot, 'rp-amount-long': redPacket.amount >= 1000000, 'rp-amount-huge': redPacket.amount >= 10000000 }">
+            <span class="rp-currency">¥</span>{{ rpAmountShown }}
+          </div>
+          <div class="rp-amount-hint">{{ redPacket.amountHint }}</div>
+          <div class="rp-divider" aria-hidden="true"></div>
+          <div class="rp-word">{{ redPacket.word }}</div>
+          <div class="rp-wish">{{ redPacket.wish }}</div>
+          <div class="rp-from">—— AI宠物梦之家 敬上</div>
+          <div class="rp-actions">
+            <button class="rp-btn rp-btn-main" @click="drawRedPacket">🧧 再拆一个</button>
+            <button class="rp-btn" @click="sendRedPacketWish">🎊 发上墙</button>
+            <button class="rp-btn" @click="shareRedPacket">💌 分享吉祥</button>
+          </div>
+          <button class="rp-done" @click="closeRedPacket">收下好运，继续倒数 ✕</button>
+          <div class="rp-disclaimer">金额为新年彩头意象，非真实钱款 · 本站无支付功能</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 专属祝福卡：通过 ?wish=&from= 链接打开 -->
+    <div v-if="wishCard" class="wish-card-overlay" @click.self="closeWishCard">
+      <div class="wish-card">
+        <div class="wish-card-year" aria-hidden="true">2027</div>
+        <div class="wish-card-label">✦ 来自云端的新年祝福 ✦</div>
+        <div class="wish-card-text">「{{ wishCard.text }}」</div>
+        <div class="wish-card-from">—— {{ wishCard.from }}</div>
+        <button class="wish-card-btn" @click="closeWishCard">一起倒数 🎊</button>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { createFireworks, type FireworksEngine } from './utils/fireworks'
+import { createAutoBgm, SYNTH_BGM_TITLE, TRACKS, type PlaylistEngine } from './utils/bgm'
 
 const days = ref('00')
 const hours = ref('00')
@@ -154,13 +290,16 @@ const launchFirework = () => {
 const onStagePointerDown = (event: PointerEvent) => {
   const target = event.target as HTMLElement | null
   if (!target) return
-  if (target.closest('button, input, .blessing-form, .history-panel')) return
+  if (target.closest('button, input, .blessing-form, .history-panel, .wish-card-overlay, .redpacket-overlay, .redpacket-rain, .control-dock, .track-panel')) return
   fireworks?.salvo(event.clientX, event.clientY)
 }
 
-// 进入新年（含测试模式 T）时零点齐射
+// 进入新年（含测试模式 T）时零点齐射，并来一波大红包雨
 watch(isNewYear, (value) => {
-  if (value) fireworks?.celebrate()
+  if (value) {
+    fireworks?.celebrate()
+    startRedPacketRain(20)
+  }
 })
 
 // 弹幕相关状态
@@ -188,7 +327,34 @@ const blessingInput = ref('')
 const nicknameInput = ref('')
 const showBlessingForm = ref(false)
 const danmuEnabled = ref(true) // 弹幕开关状态
+const sendingBlessing = ref(false)
 let autoPlayInterval: ReturnType<typeof setInterval> | null = null
+
+// 同屏弹幕上限：少而慢，保证祝福看得清、倒计时不被干扰
+const MAX_DANMU = 5
+
+// 页面内轻提示，替代 alert
+const toastMessage = ref('')
+let toastTimer: number | null = null
+const showToast = (msg: string) => {
+  toastMessage.value = msg
+  if (toastTimer) clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { toastMessage.value = '' }, 2600)
+}
+
+// 所有延迟弹幕定时器统一登记，卸载/关闭弹幕时全部取消
+const danmuTimers = new Set<number>()
+const later = (fn: () => void, ms: number) => {
+  const id = window.setTimeout(() => {
+    danmuTimers.delete(id)
+    fn()
+  }, ms)
+  danmuTimers.add(id)
+}
+const clearDanmuTimers = () => {
+  for (const id of danmuTimers) clearTimeout(id)
+  danmuTimers.clear()
+}
 
 // 本地存储的昵称key
 const NICKNAME_STORAGE_KEY = 'user_nickname'
@@ -215,6 +381,339 @@ let historyPollingInterval: ReturnType<typeof setInterval> | null = null
 
 // 沉浸式模式状态
 const isImmersiveMode = ref(false)
+// 设置面板收缩状态：默认收起，页面顶部只留一个「⚙️ 设置」入口
+const settingsOpen = ref(false)
+const toggleSettings = () => {
+  settingsOpen.value = !settingsOpen.value
+  // 收起时顺手关掉曲库面板，避免面板悬空
+  if (!settingsOpen.value) showTrackPanel.value = false
+}
+
+// 在线共聚人数：随机客户端 id 心跳上报，不采集任何个人信息
+const onlineCount = ref<number | null>(null)
+const PRESENCE_KEY = 'cloud_newyear_client_id'
+let presenceTimer: ReturnType<typeof setInterval> | null = null
+
+const getClientId = () => {
+  let id = localStorage.getItem(PRESENCE_KEY)
+  if (!id) {
+    id = 'c_' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
+    localStorage.setItem(PRESENCE_KEY, id)
+  }
+  return id
+}
+
+const pingPresence = async () => {
+  try {
+    const res: any = await $fetch('/api/presence', {
+      method: 'POST',
+      body: { id: getClientId() }
+    })
+    if (res.success && res.data) onlineCount.value = res.data.online
+  } catch {
+    // 人数只是氛围信息，失败时静默降级，不影响倒计时
+  }
+}
+
+const startPresence = () => {
+  pingPresence()
+  presenceTimer = setInterval(pingPresence, 30000)
+}
+
+// 专属祝福卡：把祝福编码进 URL，打开即展示
+const wishCard = ref<{ from: string, text: string } | null>(null)
+
+const closeWishCard = () => {
+  wishCard.value = null
+  fireworks?.salvo()
+}
+
+const shareWish = async () => {
+  const text = blessingInput.value.trim() || '新岁启封，万事胜意'
+  const from = nicknameInput.value.trim() || DEFAULT_NICKNAME
+  const url = new URL(window.location.href)
+  url.search = ''
+  url.hash = ''
+  url.searchParams.set('wish', text)
+  url.searchParams.set('from', from)
+  const link = url.toString()
+
+  try {
+    await navigator.clipboard.writeText(link)
+    showToast('专属祝福链接已复制，发给朋友吧 🧧')
+  } catch {
+    showToast('链接已生成：' + link)
+  }
+}
+
+// 背景音乐：优先播放本地曲库，加载或播放失败时回退到合成小曲
+let bgm: PlaylistEngine | null = null
+const bgmOn = ref(false)
+const bgmLabel = ref('🎶 播放音乐')
+const bgmTitle = ref('')
+
+const ensureBgm = () => {
+  if (bgm) return bgm
+  // ?bgm=synth 可强制使用合成小曲
+  const forceSynth = new URLSearchParams(window.location.search).get('bgm') === 'synth'
+  bgm = createAutoBgm({
+    forceSynth,
+    onSource: (title, reason) => {
+      bgmTitle.value = title
+      bgmLabel.value = title === SYNTH_BGM_TITLE ? '🎵 新年小曲' : '🎶 播放音乐'
+      if (reason) {
+        bgmOn.value = false
+        showToast(reason + '，已切换' + title + '，点击音乐按钮继续')
+      }
+    }
+  })
+  return bgm
+}
+
+const toggleBgm = async () => {
+  const engine = ensureBgm()
+  bgmOn.value = await engine.toggle()
+  currentTrackIndex.value = engine.currentIndex()
+  showToast(bgmOn.value ? '🎶 正在播放：' + bgmTitle.value : '🎵 音乐已关闭')
+}
+
+const showTrackPanel = ref(false)
+const currentTrackIndex = ref(0)
+const indexedTracks = TRACKS.map((track, index) => ({ track, index }))
+const trackGroups = [
+  { key: 'reunion', label: '国风与团圆' },
+  { key: 'countdown', label: '零点倒计时' },
+  { key: 'dance', label: '潮流律动' },
+  { key: 'classics', label: '跨年经典' }
+].map(group => ({
+  ...group,
+  items: indexedTracks.filter(({ track }) => track.group === group.key)
+}))
+
+const selectTrack = async (index: number) => {
+  const engine = ensureBgm()
+  bgmOn.value = await engine.select(index)
+  currentTrackIndex.value = engine.currentIndex()
+  showTrackPanel.value = false
+  showToast(bgmOn.value ? '🎶 正在播放：' + bgmTitle.value : '🎵 音乐已关闭')
+}
+
+// 零点后的新年签玩法
+const FORTUNES = [
+  { grade: '上上签', text: '所求皆如愿，所行化坦途' },
+  { grade: '上上签', text: '岁岁常欢愉，年年皆胜意' },
+  { grade: '上吉签', text: '新岁启封，万事尽可期待' },
+  { grade: '上吉签', text: '家人常安，友朋常聚，心事常成' },
+  { grade: '吉签', text: '日子有光，心里有暖，前路有风也有景' },
+  { grade: '吉签', text: '把烦恼留在旧年，把热爱带进新年' },
+  { grade: '吉签', text: '慢一点也没关系，想做的事都会慢慢做成' },
+  { grade: '喜签', text: '会遇见想见的人，会看到没看过的风景' }
+]
+const fortune = ref<{ grade: string, text: string } | null>(null)
+
+const drawFortune = () => {
+  fortune.value = FORTUNES[Math.floor(Math.random() * FORTUNES.length)]
+  fireworks?.salvo()
+}
+
+const copyFortune = async () => {
+  if (!fortune.value) return
+  const content = `2027 ${fortune.value.grade} · ${fortune.value.text} —— 来自 2027 云端跨年 https://rawu.xyz/`
+  try {
+    await navigator.clipboard.writeText(content)
+    showToast('签文已复制，把好运分享出去 🧧')
+  } catch {
+    showToast(content)
+  }
+}
+
+// 吉祥红包：拆开抽一句新年吉祥话 + 一个大吉大利的彩头金额（纯前端意象，不涉及真实钱款与支付）
+const RED_PACKETS = [
+  { word: '鸿运当头', wish: '新岁开年，好运先到，事事顺遂无烦忧' },
+  { word: '福星高照', wish: '愿你所到之处皆有光，所念之人皆安康' },
+  { word: '金玉满堂', wish: '日子丰盈，喜欢的东西都能带回家' },
+  { word: '岁岁平安', wish: '烟火向星辰，所愿皆成真，年年有今朝' },
+  { word: '万事胜意', wish: '想做的都做成，想见的都见到，比预期再好一点' },
+  { word: '吉星高照', wish: '旧岁千般皆如意，新年万事定称心' },
+  { word: '财源广进', wish: '努力都有回响，付出都有收成，好运滚滚来' },
+  { word: '前程似锦', wish: '前路开阔，步履从容，越走越亮堂' },
+  { word: '喜气盈门', wish: '家里常热闹，心里常欢喜，好事一桩接一桩' },
+  { word: '花开富贵', wish: '把日子过成花，把平凡过成诗' },
+  { word: '五福临门', wish: '康宁、好德、富贵、长寿、善终，一样都不少' },
+  { word: '三阳开泰', wish: '旧事翻篇，从今往后全是好日子' }
+]
+// 彩头金额：数字大且寓意好，按稀有度分档，超大彩头更难抽到
+interface LuckyAmount {
+  value: number, label: string, hint: string,
+  tier: 'normal' | 'big' | 'ultimate', jackpot?: boolean
+}
+const LUCKY_AMOUNTS: LuckyAmount[] = [
+  { value: 6666.66, label: '🧧 顺顺当当', hint: '六六大顺，起步就顺', tier: 'normal' },
+  { value: 8888.88, label: '🧧 开年彩头', hint: '发发发发，好运起步', tier: 'normal' },
+  { value: 16888.88, label: '🧧 一路发彩头', hint: '一路发发发，顺顺当当', tier: 'normal' },
+  { value: 20270, label: '🧧 2027 开年红包', hint: '新年第一天就见喜', tier: 'normal' },
+  { value: 66666.66, label: '🧧 六六大顺', hint: '事事顺，处处顺', tier: 'normal' },
+  { value: 88888.88, label: '🧧 大吉彩头', hint: '发到冒泡，喜气满堂', tier: 'normal' },
+  { value: 99999.99, label: '🧧 长长久久', hint: '好运久久，欢喜久久', tier: 'normal' },
+  { value: 131488.88, label: '🧧 一生一世发', hint: '把偏爱和好运都给你', tier: 'normal' },
+  { value: 168888.88, label: '🧧 一路发到底', hint: '从头旺到尾，一路都发', tier: 'normal' },
+  { value: 188888.88, label: '🧧 要发到底', hint: '年头旺到年尾，处处有回响', tier: 'normal' },
+  { value: 202788.88, label: '🧧 2027 开运彩头', hint: '新岁一路旺，万事都发发', tier: 'normal' },
+  { value: 288888.88, label: '🧧 双发临门', hint: '好事成双，喜气翻倍', tier: 'normal' },
+  { value: 520131.4, label: '🎉 天降大彩头', hint: '愿你被爱也被好运包围', tier: 'big', jackpot: true },
+  { value: 666888.88, label: '🎉 天降大彩头', hint: '又顺又发，全年高光', tier: 'big', jackpot: true },
+  { value: 888888.88, label: '🎉 锦鲤大彩头', hint: '全年锦鲤附体，好运爆表', tier: 'big', jackpot: true },
+  { value: 1314888.88, label: '🎉 一生一世大彩头', hint: '长长久久的好运，一次给足', tier: 'big', jackpot: true },
+  { value: 2027888.88, label: '🎉 2027 巨运彩头', hint: '新岁鸿运当头，万事可期', tier: 'big', jackpot: true },
+  { value: 8888888.88, label: '🎊 至尊锦鲤 · 888 万', hint: '锦鲤中的锦鲤，好运一整年', tier: 'big', jackpot: true },
+  { value: 20270000, label: '🎊 年度至尊彩头 · 2027 万', hint: '万般好事，一起奔向新年', tier: 'ultimate', jackpot: true },
+  { value: 88888888.88, label: '👑 全年至尊 · 8888 万', hint: '发到天际，全年都是高光', tier: 'ultimate', jackpot: true }
+]
+
+const showRedPacket = ref(false)
+const redPacketOpened = ref(false)
+const redPacket = ref<{
+  word: string, wish: string,
+  amount: number, amountLabel: string, amountHint: string, jackpot: boolean
+}>({ word: '', wish: '', amount: 0, amountLabel: '', amountHint: '', jackpot: false })
+const rpAmountShown = ref('0.00')
+let rpAmountTimer: number | null = null
+
+const formatAmount = (v: number) =>
+  v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+// 3% 年度至尊、15% 大彩头，其余为常规吉利数；按档位筛选，加档位不影响权重
+const pickLuckyAmount = (): LuckyAmount => {
+  const r = Math.random()
+  const tier = r < 0.03 ? 'ultimate' : r < 0.18 ? 'big' : 'normal'
+  const pool = LUCKY_AMOUNTS.filter(item => item.tier === tier)
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
+// 金额从 0 滚动涨到目标值，还原拆红包那一下的期待感
+const animateAmount = (target: number) => {
+  if (rpAmountTimer) clearInterval(rpAmountTimer)
+  const start = performance.now()
+  const duration = 1100
+  rpAmountShown.value = '0.00'
+  rpAmountTimer = window.setInterval(() => {
+    const p = Math.min(1, (performance.now() - start) / duration)
+    const eased = 1 - Math.pow(1 - p, 3)
+    rpAmountShown.value = formatAmount(target * eased)
+    if (p >= 1) {
+      if (rpAmountTimer) clearInterval(rpAmountTimer)
+      rpAmountTimer = null
+      rpAmountShown.value = formatAmount(target)
+    }
+  }, 28)
+}
+
+const openRedPacket = () => {
+  showRedPacket.value = true
+  redPacketOpened.value = false
+}
+
+const closeRedPacket = () => {
+  showRedPacket.value = false
+  redPacketOpened.value = false
+  if (rpAmountTimer) clearInterval(rpAmountTimer)
+  rpAmountTimer = null
+  rpAmountShown.value = '0.00'
+}
+
+const drawRedPacket = () => {
+  const word = RED_PACKETS[Math.floor(Math.random() * RED_PACKETS.length)]
+  const lucky = pickLuckyAmount()
+  redPacket.value = {
+    word: word.word,
+    wish: word.wish,
+    amount: lucky.value,
+    amountLabel: lucky.label,
+    amountHint: lucky.hint,
+    jackpot: !!lucky.jackpot
+  }
+  redPacketOpened.value = true
+  animateAmount(lucky.value)
+  fireworks?.salvo()
+}
+
+// 把抽到的吉祥话送上弹幕墙，复用现有祝福接口
+const sendRedPacketWish = async () => {
+  if (!danmuEnabled.value) {
+    showToast('请先开启弹幕再发送祝福')
+    return
+  }
+  blessingInput.value = `${redPacket.value.word} · ${redPacket.value.wish}`.slice(0, 50)
+  closeRedPacket()
+  await addBlessing()
+}
+
+const shareRedPacket = async () => {
+  const content = `🧧 2027 吉祥红包 · ${redPacket.value.amountLabel} ¥${formatAmount(redPacket.value.amount)} · ${redPacket.value.word}：${redPacket.value.wish}（新年彩头，非真实金额）—— 来自 2027 云端跨年 https://rawu.xyz/`
+  try {
+    await navigator.clipboard.writeText(content)
+    showToast('吉祥话已复制，把好运分享出去 🧧')
+  } catch {
+    showToast(content)
+  }
+}
+
+// 红包雨：定时飘落一批小红包，点中哪个就直接拆哪个
+interface RainPacket {
+  id: number, left: number, delay: number, duration: number, size: number, rotate: number
+}
+const rainPackets = ref<RainPacket[]>([])
+let rainPacketSeed = 0
+let rainScheduleTimer: number | null = null
+let rainCleanupTimer: number | null = null
+
+const clearRainPackets = () => {
+  rainPackets.value = []
+  if (rainCleanupTimer) clearTimeout(rainCleanupTimer)
+  rainCleanupTimer = null
+}
+
+const startRedPacketRain = (count = 11) => {
+  // 沉浸模式只保留一个按钮，不飘红包、不弹提示
+  if (isImmersiveMode.value) return
+  clearRainPackets()
+  // 系统开启「减少动态效果」时只飘少量、放慢速度
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const total = reduced ? Math.min(count, 5) : count
+  const list: RainPacket[] = []
+  for (let i = 0; i < total; i++) {
+    list.push({
+      id: ++rainPacketSeed,
+      left: 3 + Math.random() * 93,
+      delay: Math.random() * 2.6,
+      duration: 6 + Math.random() * 4,
+      size: 0.72 + Math.random() * 0.5,
+      rotate: -16 + Math.random() * 32
+    })
+  }
+  rainPackets.value = list
+  // 一轮飘完自动清空，避免 DOM 常驻
+  const maxEnd = Math.max(...list.map(p => p.delay + p.duration)) * 1000 + 900
+  rainCleanupTimer = window.setTimeout(clearRainPackets, maxEnd)
+  showToast('🧧 红包雨来啦，点中红包拆彩头！')
+}
+
+const catchRainPacket = (p: RainPacket) => {
+  if (isImmersiveMode.value) return
+  rainPackets.value = rainPackets.value.filter(item => item.id !== p.id)
+  showRedPacket.value = true
+  drawRedPacket()
+}
+
+// 首次约 35 秒后，之后每 35~90 秒随机来一阵
+const scheduleRedPacketRain = () => {
+  if (rainScheduleTimer) clearTimeout(rainScheduleTimer)
+  const wait = 35000 + Math.random() * 55000
+  rainScheduleTimer = window.setTimeout(() => {
+    if (!isImmersiveMode.value) startRedPacketRain()
+    scheduleRedPacketRain()
+  }, wait)
+}
 
 const updateCountdown = () => {
   if (isTestMode.value) return
@@ -231,6 +730,13 @@ const updateCountdown = () => {
     minutes.value = '00'
     seconds.value = '00'
     return
+  }
+
+  // 真实零点还没到：若此前被测试模式（T 键）切到庆祝态，这里自动恢复倒计时
+  if (isNewYear.value) {
+    isNewYear.value = false
+    fireworks?.setIntensity(0)
+    showToast('演示结束，已回到真实倒计时')
   }
 
   const d = Math.floor(diff / (1000 * 60 * 60 * 24))
@@ -282,21 +788,26 @@ const blessingColors = [
 
 // 显示弹幕的辅助函数
 const showBlessing = (data: { id: number, text: string, color: string, nickname?: string }) => {
-  // 扩大弹幕出现的垂直范围，分布更均匀
-  const top = Math.random() * 80 + 10 // 10%-90% 的位置
+  // 只走上、下两条轨道，避开中央标题与倒计时区域
+  const upper = Math.random() < 0.5
+  const top = upper ? Math.random() * 22 + 6 : Math.random() * 20 + 72
 
   const blessing: Blessing = {
     id: data.id,
     text: data.text,
     top: top,
-    duration: Math.random() * 3 + 8, // 8-11秒，稍微快一点
+    duration: Math.random() * 4 + 14, // 14-18 秒，滚动更舒缓
     color: data.color,
     nickname: data.nickname
   }
 
+  // 超出上限时移除最旧的一条，保证标题与倒计时不被盖住
+  if (blessings.value.length >= MAX_DANMU) {
+    blessings.value.shift()
+  }
   blessings.value.push(blessing)
 
-  setTimeout(() => {
+  later(() => {
     const index = blessings.value.findIndex(b => b.id === blessing.id)
     if (index > -1) {
       blessings.value.splice(index, 1)
@@ -306,9 +817,15 @@ const showBlessing = (data: { id: number, text: string, color: string, nickname?
 
 // 添加弹幕
 const addBlessing = async () => {
+  if (sendingBlessing.value) return
+
   // 验证祝福内容
   if (!blessingInput.value.trim()) {
-    alert('请输入祝福内容')
+    showToast('请先写下你的祝福～')
+    return
+  }
+  if (blessingInput.value.trim().length > 50) {
+    showToast('祝福最多 50 个字')
     return
   }
 
@@ -322,6 +839,7 @@ const addBlessing = async () => {
 
   const color = blessingColors[Math.floor(Math.random() * blessingColors.length)]
 
+  sendingBlessing.value = true
   try {
     const response: any = await $fetch('/api/blessings', {
       method: 'POST',
@@ -333,12 +851,15 @@ const addBlessing = async () => {
     })
 
     if (response.success && response.data) {
-      showBlessing({
-        id: response.data.id,
-        text: response.data.text,
-        color: response.data.color,
-        nickname: response.data.nickname
-      })
+      // 弹幕关闭时只入库，不上墙
+      if (danmuEnabled.value) {
+        showBlessing({
+          id: response.data.id,
+          text: response.data.text,
+          color: response.data.color,
+          nickname: response.data.nickname
+        })
+      }
 
       // 实时更新历史列表：如果历史面板已打开，将新祝福添加到列表顶部
       if (showHistoryPanel.value) {
@@ -353,21 +874,35 @@ const addBlessing = async () => {
       }
 
       blessingInput.value = ''
+      showToast('祝福已上墙 🎊')
       // 祝福发送成功，放一发烟花作为反馈
       fireworks?.launch()
+    } else {
+      showToast(response?.error || '发送失败，请稍后再试')
     }
   } catch (error) {
     console.error('发送祝福失败:', error)
+    showToast('发送失败，请稍后再试')
+  } finally {
+    sendingBlessing.value = false
   }
 }
 
 // 切换祝福表单显示
 const toggleBlessingForm = () => {
+  if (!danmuEnabled.value) {
+    showToast('请先开启弹幕再发送祝福')
+    return
+  }
   showBlessingForm.value = !showBlessingForm.value
 }
 
 // 切换历史祝福面板
 const toggleHistoryPanel = async () => {
+  if (!showHistoryPanel.value && !danmuEnabled.value) {
+    showToast('请先开启弹幕再查看历史祝福')
+    return
+  }
   showHistoryPanel.value = !showHistoryPanel.value
   if (showHistoryPanel.value) {
     if (historyList.value.length === 0) {
@@ -493,13 +1028,13 @@ const stopHistoryPolling = () => {
 // 自动播放随机弹幕
 const autoPlayBlessings = async () => {
   try {
-    // 每次获取2-3条弹幕
-    const limit = Math.floor(Math.random() * 2) + 2 // 2或3条
+    // 每批只取 1 条，配合 3.4 秒间隔与 14-18 秒滚动，同屏稳定在 4~5 条
+    const limit = 1
     const response = await $fetch(`/api/blessings/random?limit=${limit}`) as BlessingResponse & { data: Array<{ id: number, text: string, color: string, nickname?: string }> }
     if (response.success && response.data && response.data.length > 0) {
       // 随机延迟显示每条弹幕，避免同时出现
       response.data.forEach((blessing, index) => {
-        setTimeout(() => {
+        later(() => {
           showBlessing({
             id: blessing.id + Date.now() + index, // 确保ID唯一
             text: blessing.text,
@@ -521,13 +1056,13 @@ const startAutoPlay = () => {
   // 立即播放一批
   autoPlayBlessings()
 
-  // 每1秒播放一批弹幕（每批2-3条）
+  // 每 3.4 秒播放一条，节奏舒缓不挡内容
   const playNext = () => {
     autoPlayBlessings()
-    autoPlayInterval = setTimeout(playNext, 1000) // 1秒
+    autoPlayInterval = setTimeout(playNext, 3400)
   }
 
-  autoPlayInterval = setTimeout(playNext, 1000)
+  autoPlayInterval = setTimeout(playNext, 3400)
 }
 
 // 停止自动播放
@@ -550,6 +1085,8 @@ const toggleDanmuMode = () => {
     stopAutoPlay()
     // 停止历史轮询
     stopHistoryPolling()
+    // 取消所有挂起的延迟弹幕，避免关闭后又冒出来
+    clearDanmuTimers()
     // 清空当前显示的弹幕
     blessings.value = []
     // 关闭表单和历史面板
@@ -563,9 +1100,18 @@ const toggleImmersiveMode = () => {
   isImmersiveMode.value = !isImmersiveMode.value
 
   if (isImmersiveMode.value) {
-    // 进入沉浸式模式时，隐藏所有按钮和面板
+    // 进入沉浸：收起全部面板与弹层，清空正在飘的红包并暂停自动红包雨
     showBlessingForm.value = false
     showHistoryPanel.value = false
+    showTrackPanel.value = false
+    settingsOpen.value = false
+    closeRedPacket()
+    clearRainPackets()
+    if (rainScheduleTimer) clearTimeout(rainScheduleTimer)
+    rainScheduleTimer = null
+  } else {
+    // 退出沉浸：恢复自动红包雨
+    scheduleRedPacketRain()
   }
 }
 
@@ -575,14 +1121,25 @@ const handleKeyPress = (event: KeyboardEvent) => {
   if (target?.closest('input, textarea, [contenteditable="true"]')) return
 
   const key = event.key.toLowerCase()
+  // 沉浸模式下只保留 M（退出沉浸），避免键盘绕过沉浸态打开面板或弹层
+  if (isImmersiveMode.value && key !== 'm') return
   if (key === 't') {
     testEnd()
   }
   if (key === 'm') {
     toggleImmersiveMode()
   }
+  if (key === 's') {
+    toggleSettings()
+  }
   if (key === 'f') {
     launchFirework()
+  }
+  if (key === 'r') {
+    openRedPacket()
+  }
+  if (key === 'y') {
+    startRedPacketRain()
   }
 }
 
@@ -599,10 +1156,14 @@ onMounted(() => {
   window.addEventListener('keydown', handleKeyPress)
   window.addEventListener('pointerdown', onStagePointerDown)
 
-  // 零点之后才打开页面时，watch 不会触发，这里补一次齐射
+  // 零点之后才打开页面时，watch 不会触发，这里补一次齐射与红包雨
   if (isNewYear.value) {
     fireworks?.celebrate()
+    startRedPacketRain(20)
   }
+
+  // 红包雨：过一会儿自动来一阵
+  scheduleRedPacketRain()
 
   // 从本地存储加载昵称
   if (import.meta.client) {
@@ -614,6 +1175,19 @@ onMounted(() => {
 
   // 启动弹幕自动播放
   startAutoPlay()
+
+  // 在线人数心跳
+  startPresence()
+
+  // 带 ?wish= 的专属祝福链接：打开即展示祝福卡
+  const params = new URLSearchParams(window.location.search)
+  const wish = params.get('wish')
+  if (wish) {
+    wishCard.value = {
+      text: wish.slice(0, 50),
+      from: (params.get('from') || DEFAULT_NICKNAME).slice(0, 20)
+    }
+  }
 })
 
 onUnmounted(() => {
@@ -634,6 +1208,14 @@ onUnmounted(() => {
   stopAutoPlay()
   // 停止历史祝福轮询
   stopHistoryPolling()
+  // 清掉所有挂起的延迟弹幕与提示
+  clearDanmuTimers()
+  if (toastTimer) clearTimeout(toastTimer)
+  if (rpAmountTimer) clearInterval(rpAmountTimer)
+  if (rainScheduleTimer) clearTimeout(rainScheduleTimer)
+  clearRainPackets()
+  if (presenceTimer) clearInterval(presenceTimer)
+  bgm?.destroy()
 })
 </script>
 
@@ -910,30 +1492,132 @@ onUnmounted(() => {
   z-index: 3;
 }
 
-/* 手动放烟花按钮 */
-.firework-toggle-btn {
+/* 页面内轻提示：替代 alert，不打断烟花与倒数 */
+.toast-message {
   position: fixed;
-  top: 2rem;
-  left: 2rem;
-  padding: 1rem 2rem;
-  background: rgba(198, 22, 29, 0.42);
-  backdrop-filter: blur(10px);
-  border: 1.5px solid rgba(255, 215, 0, 0.65);
-  color: #FFE9A8;
-  border-radius: 50px;
-  cursor: pointer;
-  font-size: 1rem;
-  font-weight: 600;
-  z-index: 1000;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  left: 50%;
+  bottom: 6.5rem;
+  transform: translateX(-50%);
+  z-index: 260;
+  padding: 0.7rem 1.4rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(107, 15, 36, 0.94), rgba(43, 10, 18, 0.94));
+  border: 1px solid rgba(255, 215, 0, 0.55);
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.35), 0 0 18px rgba(255, 215, 0, 0.18);
+  color: #FFF3D6;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  -webkit-font-smoothing: antialiased;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: toastIn 0.28s ease-out;
 }
 
-.firework-toggle-btn:hover {
-  background: rgba(198, 22, 29, 0.68);
+@keyframes toastIn {
+  from { opacity: 0; transform: translate(-50%, 12px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.blessing-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* 顶部工具栏：六个功能合成一排，居中且窄屏自动换行 */
+.control-dock {
+  position: fixed;
+  top: 1.1rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  z-index: 1000;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.45rem;
+  background: rgba(20, 4, 9, 0.9);
+  border: 1px solid rgba(255, 215, 0, 0.45);
+  border-radius: 22px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+/* 收起态：常驻三个按钮，胶囊形小工具条 */
+.control-dock.dock-collapsed { border-radius: 999px; }
+/* 沉浸态：收回右上角，只留一个退出按钮，去掉面板底 */
+.control-dock.dock-immersive {
+  top: 2rem;
+  left: auto;
+  right: 2rem;
+  width: max-content;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+.dock-group { position: relative; }
+
+.dock-btn {
+  display: block;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  padding: 0.55rem 0.95rem;
+  background: rgba(20, 4, 9, 0.95);
+  border: 1.5px solid rgba(255, 215, 0, 0.55);
+  border-radius: 50px;
+  color: #FFF3D6;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  -webkit-font-smoothing: antialiased;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
+}
+
+.dock-btn:hover {
+  background: rgba(198, 22, 29, 0.72);
   border-color: #FFD700;
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 16px rgba(255, 215, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+
+.dock-btn-primary,
+.dock-btn-immersive {
+  background: rgba(120, 12, 24, 0.95);
+  border-color: rgba(255, 215, 0, 0.8);
+}
+
+.dock-btn-active {
+  background: rgba(150, 15, 28, 0.95);
+  border-color: #FFD700;
+}
+
+.dock-btn-settings {
+  background: rgba(120, 12, 24, 0.95);
+  border-color: #FFD700;
+  box-shadow: 0 0 16px rgba(255, 215, 0, 0.28);
+}
+
+.dock-btn-redpacket {
+  background: linear-gradient(135deg, rgba(198, 22, 29, 0.97), rgba(139, 15, 30, 0.97));
+  border-color: #FFD700;
+  box-shadow: 0 0 18px rgba(255, 215, 0, 0.28), 0 4px 15px rgba(0, 0, 0, 0.25);
+  animation: rpBtnSway 4s ease-in-out infinite;
+}
+
+.dock-btn-redpacket:hover {
+  animation-play-state: paused;
+  background: linear-gradient(135deg, #E63946, #A8121F);
+  box-shadow: 0 0 28px rgba(255, 215, 0, 0.6), 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
 /* 弹幕容器 */
@@ -953,31 +1637,32 @@ onUnmounted(() => {
   position: absolute;
   left: 100%;
   white-space: nowrap;
-  font-size: 1.5rem;
-  font-weight: 600;
+  font-size: 1.15rem;
+  font-weight: 700;
+  /* 只做合成层位移，避免逐帧重排造成文字亚像素发虚 */
   animation: slideLeft linear;
-  padding: 0.5rem 1rem;
-  background: rgba(43, 10, 18, 0.6);
-  backdrop-filter: blur(5px);
-  border: 1px solid rgba(255, 215, 0, 0.28);
+  will-change: transform;
+  backface-visibility: hidden;
+  transform: translateX(0);
+  padding: 0.45rem 0.95rem;
+  background: rgba(24, 5, 11, 0.93);
+  border: 1px solid rgba(255, 215, 0, 0.55);
   border-radius: 20px;
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.25);
-  letter-spacing: 1px;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+  letter-spacing: 0.5px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 .blessing-nickname {
-  opacity: 0.75;
-  font-size: 0.75em;
-  font-weight: 400;
+  opacity: 0.92;
+  font-size: 0.78em;
+  font-weight: 600;
 }
 
 @keyframes slideLeft {
-  from {
-    left: 100%;
-  }
-  to {
-    left: -100%;
-  }
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-100vw - 100%)); }
 }
 
 @keyframes slideInUp {
@@ -1053,14 +1738,15 @@ onUnmounted(() => {
   bottom: 2rem;
   right: 2rem;
   padding: 1rem 2rem;
-  background: rgba(198, 22, 29, 0.42);
-  backdrop-filter: blur(10px);
+  background: rgba(20, 4, 9, 0.95);
   border: 1.5px solid rgba(255, 215, 0, 0.65);
-  color: #FFE9A8;
+  color: #FFF3D6;
   border-radius: 50px;
   cursor: pointer;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  -webkit-font-smoothing: antialiased;
   z-index: 1000;
   transition: all 0.3s ease;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
@@ -1079,46 +1765,21 @@ onUnmounted(() => {
   bottom: 2rem;
   left: 2rem;
   padding: 1rem 2rem;
-  background: rgba(198, 22, 29, 0.42);
-  backdrop-filter: blur(10px);
+  background: rgba(20, 4, 9, 0.95);
   border: 1.5px solid rgba(255, 215, 0, 0.65);
-  color: #FFE9A8;
+  color: #FFF3D6;
   border-radius: 50px;
   cursor: pointer;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  -webkit-font-smoothing: antialiased;
   z-index: 1000;
   transition: all 0.3s ease;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
 }
 
 .history-toggle-btn:hover {
-  background: rgba(198, 22, 29, 0.68);
-  border-color: #FFD700;
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-}
-
-/* 沉浸式模式按钮 */
-.immersive-toggle-btn {
-  position: fixed;
-  top: 2rem;
-  right: 2rem;
-  padding: 1rem 2rem;
-  background: rgba(198, 22, 29, 0.42);
-  backdrop-filter: blur(10px);
-  border: 1.5px solid rgba(255, 215, 0, 0.65);
-  color: #FFE9A8;
-  border-radius: 50px;
-  cursor: pointer;
-  font-size: 1rem;
-  font-weight: 600;
-  z-index: 1000;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-}
-
-.immersive-toggle-btn:hover {
   background: rgba(198, 22, 29, 0.68);
   border-color: #FFD700;
   transform: translateY(-2px);
@@ -1177,7 +1838,389 @@ onUnmounted(() => {
   box-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
 }
 
+/* 专属祝福链接按钮 */
+.blessing-share-btn {
+  padding: 0.6rem 1.2rem;
+  background: rgba(43, 10, 18, 0.72);
+  border: 1.5px solid rgba(255, 215, 0, 0.55);
+  border-radius: 25px;
+  color: #FFE9A8;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  white-space: nowrap;
+}
+
+.blessing-share-btn:hover {
+  background: rgba(198, 22, 29, 0.85);
+  border-color: #FFD700;
+  box-shadow: 0 0 16px rgba(255, 215, 0, 0.35);
+}
+
+/* 在线共聚人数胶囊 */
+.online-badge {
+  position: fixed;
+  /* 放底部中间：避开弹幕上下两条轨道与左右底部按钮 */
+  bottom: 1.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  background: rgba(20, 4, 9, 0.92);
+  border: 1px solid rgba(255, 215, 0, 0.5);
+  color: #FFF3D6;
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  -webkit-font-smoothing: antialiased;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.online-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #FFD700;
+  box-shadow: 0 0 8px #FFD700;
+  animation: onlinePulse 1.8s ease-in-out infinite;
+}
+
+@keyframes onlinePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.75); }
+}
+
+/* 专属祝福卡 */
+.wish-card-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: rgba(20, 4, 8, 0.72);
+  backdrop-filter: blur(6px);
+  animation: wishFade 0.35s ease-out;
+}
+
+.wish-card {
+  position: relative;
+  width: min(90vw, 440px);
+  padding: 3rem 2.2rem 2.2rem;
+  text-align: center;
+  overflow: hidden;
+  border-radius: 20px;
+  background: linear-gradient(155deg, rgba(107, 15, 36, 0.96), rgba(43, 10, 18, 0.97));
+  border: 2px solid rgba(255, 215, 0, 0.7);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(255, 215, 0, 0.08), 0 0 30px rgba(255, 215, 0, 0.16);
+  animation: wishIn 0.45s cubic-bezier(.2, .9, .3, 1.2);
+}
+
+.wish-card-year {
+  position: absolute;
+  top: -18px;
+  right: -6px;
+  font-size: 6rem;
+  font-weight: 900;
+  color: rgba(255, 215, 0, 0.07);
+  line-height: 1;
+  pointer-events: none;
+}
+
+.wish-card-label {
+  color: #FFC93C;
+  font-size: 0.85rem;
+  letter-spacing: 3px;
+  margin-bottom: 1.4rem;
+}
+
+.wish-card-text {
+  color: #FFE9A8;
+  font-size: 1.4rem;
+  line-height: 1.8;
+  text-shadow: 0 0 18px rgba(255, 215, 0, 0.35);
+  margin-bottom: 1.4rem;
+  word-break: break-word;
+}
+
+.wish-card-from {
+  color: #F9E4B7;
+  font-size: 0.95rem;
+  opacity: 0.85;
+  margin-bottom: 2rem;
+}
+
+.wish-card-btn {
+  padding: 0.75rem 1.8rem;
+  background: linear-gradient(135deg, #C8161D, #8B0F1E);
+  border: 2px solid #FFD700;
+  border-radius: 999px;
+  color: #FFE9A8;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.wish-card-btn:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 0 24px rgba(255, 215, 0, 0.5);
+}
+
+@keyframes wishFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wishIn {
+  from { opacity: 0; transform: translateY(24px) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 缓慢飘落的金粉，衬托红金夜空 */
+.gold-dust {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.gold-dust span {
+  position: absolute;
+  top: -10%;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #FFD700;
+  box-shadow: 0 0 6px #FFD700;
+  opacity: 0;
+  animation: dustFall linear infinite;
+}
+
+@keyframes dustFall {
+  0% { opacity: 0; transform: translate(0, 0); }
+  10% { opacity: 0.7; }
+  90% { opacity: 0.45; }
+  100% { opacity: 0; transform: translate(30px, 110vh); }
+}
+
+.gold-dust span:nth-child(1) { left: 4%; animation-duration: 9s; animation-delay: -1s; }
+.gold-dust span:nth-child(2) { left: 11%; animation-duration: 12s; animation-delay: -5s; }
+.gold-dust span:nth-child(3) { left: 18%; animation-duration: 10s; animation-delay: -8s; }
+.gold-dust span:nth-child(4) { left: 24%; animation-duration: 14s; animation-delay: -3s; }
+.gold-dust span:nth-child(5) { left: 31%; animation-duration: 11s; animation-delay: -7s; }
+.gold-dust span:nth-child(6) { left: 37%; animation-duration: 13s; animation-delay: -2s; }
+.gold-dust span:nth-child(7) { left: 43%; animation-duration: 9.5s; animation-delay: -9s; }
+.gold-dust span:nth-child(8) { left: 49%; animation-duration: 12.5s; animation-delay: -4s; }
+.gold-dust span:nth-child(9) { left: 55%; animation-duration: 10.5s; animation-delay: -6s; }
+.gold-dust span:nth-child(10) { left: 61%; animation-duration: 14s; animation-delay: -1s; }
+.gold-dust span:nth-child(11) { left: 67%; animation-duration: 11.5s; animation-delay: -10s; }
+.gold-dust span:nth-child(12) { left: 73%; animation-duration: 9s; animation-delay: -3s; }
+.gold-dust span:nth-child(13) { left: 79%; animation-duration: 13s; animation-delay: -8s; }
+.gold-dust span:nth-child(14) { left: 85%; animation-duration: 10s; animation-delay: -5s; }
+.gold-dust span:nth-child(15) { left: 91%; animation-duration: 12s; animation-delay: -2s; }
+.gold-dust span:nth-child(16) { left: 96%; animation-duration: 11s; animation-delay: -7s; }
+.gold-dust span:nth-child(17) { left: 15%; animation-duration: 15s; animation-delay: -12s; }
+.gold-dust span:nth-child(18) { left: 88%; animation-duration: 15s; animation-delay: -11s; }
+
+/* 曲库选择面板 */
+.track-panel {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1001;
+  width: 320px;
+  max-height: 62vh;
+  display: flex;
+  flex-direction: column;
+  background: rgba(43, 10, 18, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(255, 215, 0, 0.55);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.track-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid rgba(255, 215, 0, 0.25);
+  color: #FFE9A8;
+  font-size: 0.9rem;
+}
+
+.track-panel-close {
+  background: none;
+  border: none;
+  color: #FFE9A8;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.track-panel-body {
+  overflow-y: auto;
+  padding: 0.5rem 0.6rem 0.8rem;
+}
+
+.track-group-title {
+  padding: 0.6rem 0.5rem 0.3rem;
+  color: #FFD700;
+  font-size: 0.78rem;
+  letter-spacing: 1px;
+}
+
+.track-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.6rem;
+  margin-bottom: 0.25rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: #F9E4B7;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.track-item:hover {
+  background: rgba(198, 22, 29, 0.5);
+  border-color: rgba(255, 215, 0, 0.5);
+}
+
+.track-item-active {
+  background: rgba(198, 22, 29, 0.55);
+  border-color: #FFD700;
+}
+
+.track-item-index {
+  flex: 0 0 1.4rem;
+  text-align: center;
+  color: #FFD700;
+  font-family: monospace;
+}
+
+.track-item-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-panel-foot {
+  padding: 0.5rem 1rem;
+  border-top: 1px solid rgba(255, 215, 0, 0.2);
+  color: #F9E4B7;
+  opacity: 0.65;
+  font-size: 0.7rem;
+}
+
+/* 零点后新年签 */
+.fortune-btn {
+  margin-top: 2rem;
+  padding: 0.8rem 1.8rem;
+  background: linear-gradient(135deg, #C8161D, #8B0F1E);
+  border: 2px solid #FFD700;
+  border-radius: 999px;
+  color: #FFE9A8;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.fortune-btn:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 0 24px rgba(255, 215, 0, 0.5);
+}
+
+.fortune-card {
+  margin: 1.6rem auto 0;
+  width: min(90vw, 380px);
+  padding: 1.6rem 1.4rem;
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(107, 15, 36, 0.9), rgba(43, 10, 18, 0.94));
+  border: 1.5px solid rgba(255, 215, 0, 0.6);
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.4), inset 0 0 30px rgba(255, 215, 0, 0.07);
+  animation: wishIn 0.4s ease-out;
+}
+
+.fortune-grade {
+  color: #FFD700;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 4px;
+  margin-bottom: 0.8rem;
+  text-shadow: 0 0 18px rgba(255, 215, 0, 0.5);
+}
+
+.fortune-text {
+  color: #FFE9A8;
+  font-size: 1.05rem;
+  line-height: 1.7;
+  margin-bottom: 1.3rem;
+}
+
+.fortune-copy-btn {
+  padding: 0.55rem 1.3rem;
+  background: rgba(43, 10, 18, 0.7);
+  border: 1.5px solid rgba(255, 215, 0, 0.6);
+  border-radius: 999px;
+  color: #FFE9A8;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.fortune-copy-btn:hover {
+  background: rgba(198, 22, 29, 0.8);
+  border-color: #FFD700;
+}
+
 @media (max-width: 768px) {
+  .control-dock {
+    top: 0.5rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.4rem;
+    border-radius: 18px;
+  }
+  .control-dock.dock-collapsed { border-radius: 999px; }
+  .control-dock.dock-immersive {
+    top: 0.5rem;
+    left: auto;
+    right: 0.5rem;
+    width: max-content;
+    padding: 0;
+    border-radius: 0;
+  }
+  .dock-btn {
+    padding: 0.45rem 0.72rem;
+    font-size: 0.72rem;
+  }
+  .track-panel {
+    position: fixed;
+    top: 5.4rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    width: auto;
+    max-height: 56vh;
+    transform: none;
+  }
+  .online-badge { bottom: 1rem; }
+
   .title {
     font-size: 1.5rem;
     margin-bottom: 0.8rem;
@@ -1325,18 +2368,18 @@ onUnmounted(() => {
     padding: 0.4rem 0.8rem;
   }
 
-  .immersive-toggle-btn {
-    top: 0.5rem;
-    right: 0.5rem;
-    padding: 0.7rem 1.2rem;
-    font-size: 0.85rem;
+  .redpacket-sealed {
+    height: 340px;
   }
 
-  .firework-toggle-btn {
-    top: 0.5rem;
-    left: 0.5rem;
-    padding: 0.7rem 1.2rem;
-    font-size: 0.85rem;
+  .rp-amount {
+    font-size: 2.15rem;
+  }
+
+  .rp-word {
+    font-size: 1.5rem;
+    letter-spacing: 4px;
+    text-indent: 4px;
   }
 
   /* 手机端优化倒计时显示 */
@@ -1473,6 +2516,441 @@ onUnmounted(() => {
   color: #8B0F1E;
   font-weight: 600;
 }
+
+@keyframes rpBtnSway {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-1.2deg); }
+  75% { transform: rotate(1.2deg); }
+}
+
+/* 吉祥红包弹层 */
+.redpacket-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: rgba(20, 4, 8, 0.78);
+  backdrop-filter: blur(6px);
+  animation: wishFade 0.3s ease-out;
+}
+
+.redpacket-close {
+  position: fixed;
+  top: 1.4rem;
+  right: 1.6rem;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background: rgba(43, 10, 18, 0.8);
+  border: 1.5px solid rgba(255, 215, 0, 0.6);
+  color: #FFE9A8;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.redpacket-close:hover {
+  background: rgba(198, 22, 29, 0.85);
+  border-color: #FFD700;
+}
+
+.redpacket-stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: min(90vw, 400px);
+}
+
+.redpacket-halo {
+  position: absolute;
+  inset: -70px;
+  background: radial-gradient(circle, rgba(255, 215, 0, 0.24) 0%, transparent 65%);
+  pointer-events: none;
+  animation: rpHalo 3.2s ease-in-out infinite;
+}
+
+@keyframes rpHalo {
+  0%, 100% { opacity: 0.55; transform: scale(0.95); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+/* 未拆开的红包封套 */
+.redpacket-sealed {
+  position: relative;
+  width: min(84vw, 320px);
+  height: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 2.4rem;
+  overflow: hidden;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #E23A32 0%, #C8161D 45%, #8B0F1E 100%);
+  border: 2px solid rgba(255, 215, 0, 0.85);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(255, 215, 0, 0.12), 0 0 40px rgba(198, 22, 29, 0.45);
+  cursor: pointer;
+  animation: rpFloat 3.6s ease-in-out infinite;
+}
+
+@keyframes rpFloat {
+  0% { opacity: 0; transform: translateY(24px) scale(0.94); }
+  12% { opacity: 1; transform: none; }
+  56% { transform: translateY(-9px); }
+  100% { opacity: 1; transform: none; }
+}
+
+.redpacket-flap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 150px;
+  background: linear-gradient(170deg, #F0574A, #C8161D);
+  border-bottom: 2px solid rgba(255, 215, 0, 0.75);
+  border-radius: 18px 18px 50% 50% / 18px 18px 32% 32%;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.redpacket-flap::after {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border: 1px solid rgba(255, 215, 0, 0.32);
+  border-radius: 12px 12px 45% 45%;
+}
+
+.redpacket-seal {
+  position: absolute;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  width: 76px;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #FFE9A8, #FFD700 55%, #C89B20);
+  border: 3px solid rgba(139, 15, 30, 0.4);
+  color: #8B0F1E;
+  font-size: 2.4rem;
+  font-weight: 900;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), 0 0 22px rgba(255, 215, 0, 0.6);
+}
+
+.redpacket-sealed-label {
+  color: #FFE9A8;
+  font-size: 1rem;
+  letter-spacing: 2px;
+  margin-bottom: 0.7rem;
+  text-shadow: 0 0 14px rgba(255, 215, 0, 0.45);
+}
+
+.redpacket-open-hint {
+  color: rgba(255, 233, 168, 0.78);
+  font-size: 0.8rem;
+  letter-spacing: 1px;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+/* 拆开后的吉祥话 */
+.redpacket-result {
+  position: relative;
+  width: min(90vw, 400px);
+  padding: 2.6rem 1.8rem 2rem;
+  text-align: center;
+  overflow: hidden;
+  border-radius: 20px;
+  background: linear-gradient(155deg, #8B0F1E 0%, #5A0A18 55%, #2B0A12 100%);
+  border: 2px solid rgba(255, 215, 0, 0.8);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6), inset 0 0 50px rgba(255, 215, 0, 0.1), 0 0 36px rgba(255, 215, 0, 0.2);
+  animation: rpReveal 0.6s cubic-bezier(.2, .9, .3, 1.2);
+}
+
+@keyframes rpReveal {
+  from { opacity: 0; transform: scale(0.6) rotate(-6deg); }
+  60% { transform: scale(1.04) rotate(1deg); }
+  to { opacity: 1; transform: none; }
+}
+
+.rp-label {
+  color: #FFC93C;
+  font-size: 0.85rem;
+  letter-spacing: 3px;
+  margin-bottom: 1rem;
+}
+
+/* 大吉大利的彩头金额 */
+.rp-amount-tag {
+  display: inline-block;
+  margin-bottom: 0.55rem;
+  padding: 0.25rem 0.9rem;
+  border: 1px solid rgba(255, 215, 0, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 215, 0, 0.08);
+  color: #FFC93C;
+  font-size: 0.78rem;
+  letter-spacing: 1px;
+}
+
+.rp-amount {
+  font-size: 3.1rem;
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #FFF3C4 0%, #FFD700 55%, #D4A017 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(255, 215, 0, 0.55));
+  margin-bottom: 0.3rem;
+}
+
+.rp-currency {
+  font-size: 0.55em;
+  vertical-align: 0.18em;
+  margin-right: 0.12em;
+}
+
+.rp-amount-jackpot {
+  animation: rpJackpot 1.6s ease-in-out infinite;
+}
+
+/* 千万级长数字自动缩小，避免被卡片裁掉 */
+.rp-amount-long {
+  font-size: 2.2rem;
+}
+
+/* 亿级超长数字再缩一档 */
+.rp-amount-huge {
+  font-size: 1.75rem;
+}
+
+@keyframes rpJackpot {
+  0%, 100% { filter: drop-shadow(0 0 16px rgba(255, 215, 0, 0.5)); transform: scale(1); }
+  50% { filter: drop-shadow(0 0 34px rgba(255, 215, 0, 0.95)); transform: scale(1.05); }
+}
+
+.rp-amount-hint {
+  color: #F9E4B7;
+  opacity: 0.85;
+  font-size: 0.83rem;
+  letter-spacing: 1px;
+  margin-bottom: 0.2rem;
+}
+
+.rp-disclaimer {
+  margin-top: 1rem;
+  color: rgba(249, 228, 183, 0.42);
+  font-size: 0.68rem;
+  letter-spacing: 0.3px;
+}
+
+.rp-word {
+  color: #FFE9A8;
+  font-size: 1.9rem;
+  font-weight: 900;
+  letter-spacing: 6px;
+  text-indent: 6px;
+  text-shadow: 0 0 24px rgba(255, 215, 0, 0.6);
+  margin-bottom: 0.8rem;
+}
+
+.rp-divider {
+  width: 120px;
+  height: 1px;
+  margin: 0 auto 0.9rem;
+  background: linear-gradient(90deg, transparent, #FFD700, transparent);
+}
+
+.rp-wish {
+  color: #FFE9A8;
+  font-size: 1.05rem;
+  line-height: 1.8;
+  margin-bottom: 0.7rem;
+}
+
+.rp-from {
+  color: #F9E4B7;
+  opacity: 0.8;
+  font-size: 0.85rem;
+  margin-bottom: 1.8rem;
+}
+
+.rp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: center;
+  margin-bottom: 1rem;
+}
+
+.rp-btn {
+  padding: 0.6rem 1.1rem;
+  background: rgba(43, 10, 18, 0.7);
+  border: 1.5px solid rgba(255, 215, 0, 0.6);
+  border-radius: 999px;
+  color: #FFE9A8;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.rp-btn:hover {
+  background: rgba(198, 22, 29, 0.85);
+  border-color: #FFD700;
+  box-shadow: 0 0 16px rgba(255, 215, 0, 0.35);
+}
+
+.rp-btn-main {
+  background: linear-gradient(135deg, #C8161D, #8B0F1E);
+  border-color: #FFD700;
+}
+
+.rp-done {
+  background: none;
+  border: none;
+  color: rgba(249, 228, 183, 0.65);
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: color 0.3s ease;
+}
+
+.rp-done:hover { color: #FFD700; }
+
+.rp-coin {
+  position: absolute;
+  top: -30px;
+  color: #FFD700;
+  font-size: 1.1rem;
+  font-weight: 700;
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.8);
+  pointer-events: none;
+  opacity: 0;
+  animation: rpCoinFall 3.2s linear infinite;
+}
+
+@keyframes rpCoinFall {
+  0% { opacity: 0; transform: translateY(-10px) rotate(0deg); }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(480px) rotate(360deg); }
+}
+
+.rp-coin:nth-child(1) { left: 6%; animation-delay: -0.2s; animation-duration: 3.1s; }
+.rp-coin:nth-child(2) { left: 14%; animation-delay: -1.4s; animation-duration: 3.8s; }
+.rp-coin:nth-child(3) { left: 23%; animation-delay: -2.6s; animation-duration: 3.4s; }
+.rp-coin:nth-child(4) { left: 32%; animation-delay: -0.9s; animation-duration: 4.1s; }
+.rp-coin:nth-child(5) { left: 41%; animation-delay: -3.1s; animation-duration: 3.5s; }
+.rp-coin:nth-child(6) { left: 50%; animation-delay: -1.9s; animation-duration: 3.9s; }
+.rp-coin:nth-child(7) { left: 59%; animation-delay: -0.5s; animation-duration: 3.3s; }
+.rp-coin:nth-child(8) { left: 68%; animation-delay: -2.2s; animation-duration: 4.2s; }
+.rp-coin:nth-child(9) { left: 77%; animation-delay: -1.1s; animation-duration: 3.6s; }
+.rp-coin:nth-child(10) { left: 85%; animation-delay: -2.9s; animation-duration: 3.2s; }
+.rp-coin:nth-child(11) { left: 92%; animation-delay: -0.7s; animation-duration: 4s; }
+.rp-coin:nth-child(12) { left: 36%; animation-delay: -3.5s; animation-duration: 3.7s; }
+
+/* 红包雨：错峰飘落的小红包 */
+.redpacket-rain {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.rain-packet {
+  position: absolute;
+  top: -100px;
+  width: 52px;
+  height: 68px;
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 0;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #E23A32 0%, #C8161D 45%, #8B0F1E 100%);
+  border: 1.5px solid rgba(255, 215, 0, 0.9);
+  box-shadow: 0 0 18px rgba(255, 215, 0, 0.4), 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(255, 215, 0, 0.12);
+  transform: scale(var(--rp-scale)) rotate(var(--rp-rotate));
+  animation-name: rainFall;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+  transition: filter 0.2s ease, box-shadow 0.2s ease;
+}
+
+@keyframes rainFall {
+  0% { opacity: 0; transform: translate3d(0, -100px, 0) scale(var(--rp-scale)) rotate(var(--rp-rotate)); }
+  8% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(26px, 105vh, 0) scale(var(--rp-scale)) rotate(var(--rp-rotate)); }
+}
+
+.rain-packet:hover {
+  filter: brightness(1.2);
+  box-shadow: 0 0 30px rgba(255, 215, 0, 0.85), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.rain-packet-flap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  background: linear-gradient(170deg, #F0574A, #C8161D);
+  border-bottom: 1.5px solid rgba(255, 215, 0, 0.7);
+  border-radius: 8px 8px 45% 45%;
+}
+
+.rain-packet-seal {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #FFE9A8, #FFD700 60%, #C89B20);
+  color: #8B0F1E;
+  font-size: 0.85rem;
+  font-weight: 900;
+  line-height: 24px;
+  text-align: center;
+  box-shadow: 0 0 10px rgba(255, 215, 0, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rain-packet { animation-duration: 12s !important; }
+}
+
+/* 红包移动端适配：放在基础样式之后，确保覆盖生效 */
+@media (max-width: 768px) {
+  .rain-packet {
+    width: 44px;
+    height: 58px;
+  }
+
+  .redpacket-sealed { height: 340px; }
+
+  .redpacket-result { padding: 2rem 1.2rem 1.6rem; }
+
+  .rp-amount { font-size: 2.15rem; }
+  .rp-amount-long { font-size: 1.7rem; }
+  .rp-amount-huge { font-size: 1.35rem; }
+
+  .rp-word {
+    font-size: 1.5rem;
+    letter-spacing: 4px;
+    text-indent: 4px;
+  }
+}
 </style>
 
 <style>
@@ -1482,6 +2960,9 @@ body {
   padding: 0;
   overflow: hidden;
   background: #2B0A12;
+  font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 html {

@@ -35,6 +35,14 @@ export default defineEventHandler(async (event) => {
         console.log('✅ 数据库表初始化成功！')
       }
 
+      // 在线人数登记表：独立于 blessings，已存在的旧库也会补建
+      await db.prepare(`
+        CREATE TABLE IF NOT EXISTS presence (
+          client_id TEXT PRIMARY KEY,
+          last_seen DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run()
+
       dbInitialized = true
     } catch (error) {
       console.error('❌ 数据库初始化失败:', error)
